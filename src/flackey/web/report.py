@@ -99,7 +99,10 @@ PARTIAL_SECRET_CHARS = 8
 # quote inside JSON), or the ellipsis a cap leaves.
 _VALUE_END = r"(?=[\"'\\…]|$)"
 
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# A whole run in front of the `@` only when the match starts where the run does; elsewhere at most 64
+# characters, the longest legal mailbox name. Without that limit a match could start at every position of
+# a long run with no `@` in it, and the cost grew with the square of the run (code scanning #27).
+_EMAIL = re.compile(r"(?:(?<![\w.+-])[\w.+-]+|[\w.+-]{1,64})@[\w-]+(?:\.[\w-]+)+")
 # A leading `+` is required: a bare run of digits is a Deezer track id or a timestamp far more often than
 # it is a phone number. The second form is what `telegram.mask_phone` prints.
 _PHONE = re.compile(r"\+\d[\d ().-]{6,}\d|\+\d{1,3} •+ •*\d{2}")
@@ -116,15 +119,19 @@ _IPV6 = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){3,7}|[0
 _KEEP_IPS = {"127.0.0.1", "0.0.0.0"}
 # Any name that *ends* in one of these, so `telegram_api_hash=` and `access_token:` count too. The value is
 # a whole quoted string when it is quoted, and an auth scheme word takes the credential after it along.
-_KEY_VALUE = re.compile(r"(?i)(?<![A-Za-z0-9])([\w-]*(?:api[_-]?hash|api[_-]?key|password|passwd|token|secret|"
+# The match starts at the keyword itself: the name in front of it is left as it is, and matching it too made
+# the cost grow with the square of a long run of underscores or hyphens (code scanning #26).
+_KEY_VALUE = re.compile(r"(?i)((?:api[_-]?hash|api[_-]?key|password|passwd|token|secret|"
                         r"(?:secret|private|access)[_-]?key|authorization))([\"']?\s*[:=]\s*)(\"[^\"\n]*\"|'[^'\n]*'|"
                         r"(?:(?:bearer|basic|digest|token)\s+)?[^\s\"',;}]+)")
 # A password is the one value that may hold spaces unquoted (`password: my pass phrase`), so after one of
-# these names the rest of the clause goes, not just its first word.
-_PASSWORD_REST = re.compile(r"(?i)(?<![A-Za-z0-9])([\w-]*(?:password|passwd|passphrase))([\"']?\s*[:=]\s*)"
+# these names the rest of the clause goes, not just its first word. It starts at the keyword, as
+# `_KEY_VALUE` does and for the same reason (code scanning #25).
+_PASSWORD_REST = re.compile(r"(?i)((?:password|passwd|passphrase))([\"']?\s*[:=]\s*)"
                             r"(?![\"'])([^\n,;}]+)")
-# `scheme://user:pass@host`: the whole userinfo goes, before `_EMAIL` would take only `pass@host`.
-_URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@")
+# `scheme://user:pass@host`: the whole userinfo goes, before `_EMAIL` would take only `pass@host`. The
+# match starts at the `://`, not at the scheme in front, which a long dotted name would make quadratic.
+_URL_USERINFO = re.compile(r"(?i)(?<=[a-z0-9+.-])(://)[^/\s@]+@")
 # A bare `Bearer <credential>`, with nothing in front of it saying "authorization".
 _BEARER = re.compile(r"(?i)(?<![\w-])(bearer)(\s+)([A-Za-z0-9._~+/=-]{8,})")
 # Any case: APFS ignores it, so `/users/bob` is the same folder.
