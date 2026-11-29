@@ -1117,6 +1117,10 @@ def test_a_day_open_with_stats_off_sends_nothing(tmp_path):
     t.health_tick(3600, soulseek=True)
     assert _health(t) == []
     assert not (t.data_dir / "telemetry-state.json").exists()
+    t.emit("request_finished", kind="yt_track", state="done")    # the other way a day rolls
+    day[0] = dt.date(2026, 11, 17)
+    t.emit("request_finished", kind="yt_track", state="done")
+    assert not (t.data_dir / "telemetry-state.json").exists() and not (t.data_dir / "telemetry-outbox.jsonl").exists()
 
 
 def test_a_corrupt_outbox_line_is_skipped_and_counted(tmp_path):
