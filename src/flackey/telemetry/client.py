@@ -650,7 +650,10 @@ class Telemetry:
         day = st.get("day")
         if day == today:
             return
-        if day and st.get("sessions"):
+        # A day counts if the app was launched or simply stayed open in it: an app left running for days
+        # checks in for each of them (sessions 0), not only for the days it was started.
+        sent = bool(day and (st.get("sessions") or st.get("uptime_s", 0) > 0))
+        if sent:
             probes = st.get("probes", {})
 
             def up(name: str) -> str:
@@ -668,6 +671,14 @@ class Telemetry:
         st.clear()
         st.update(keep, day=today, sessions=0, crashed_sessions=0, requests_finished=0, uptime_s=0.0,
                   probes={})
+        if sent:
+            # Outbox first, then the new day, at once rather than at the next minute's save: a crash in
+            # between would otherwise leave yesterday on disk and the next launch would send it again.
+            try:
+                self._flush_locked()
+                self._save_state()
+            except Exception:
+                log.debug("usage stats: could not save the day's rollover", exc_info=True)
 
     def health_tick(self, elapsed_s: float, **sources: bool | None) -> None:
         """One sample of each source's health (True up, False down, None not in use) and the time since

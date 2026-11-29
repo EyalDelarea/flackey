@@ -1060,7 +1060,67 @@ def test_health_daily_is_sent_once_when_two_threads_roll_the_day(tmp_path):
         th.start()
     for th in threads:
         th.join()
-    assert sum(1 for e in t._queue if e["event"] == "health_daily") == 1
+    assert len(_health(t)) == 1
+
+
+def _health(t):
+    return [e for e in t.snapshot()["pending"] if e["event"] == "health_daily"]
+
+
+def test_a_day_the_app_stayed_open_still_sends_its_health(tmp_path):
+    """An app left open for days checks in for each of them, not only for the days it was launched."""
+    day = [dt.date(2026, 11, 15)]
+    t, _ = make(tmp_path, today=lambda: day[0])
+    t.opt_in()
+    t.health_tick(60, soulseek=True)
+    day[0] = dt.date(2026, 11, 16)
+    t.health_tick(3600, soulseek=True)       # rolls the 15th
+    t.health_tick(3600, soulseek=False)
+    day[0] = dt.date(2026, 11, 17)
+    t.health_tick(60, soulseek=True)         # rolls the 16th: no launch that day, the app just stayed open
+    sent = {e["event_date"]: e for e in _health(t)}
+    assert sorted(sent) == ["2026-11-15", "2026-11-16"]
+    assert sent["2026-11-16"]["sessions"] == 0 and sent["2026-11-16"]["uptime"] == "1-6h"
+    assert sent["2026-11-16"]["soulseek_up"] == "50-90%"
+
+
+def test_a_day_with_no_launch_and_no_uptime_sends_nothing(tmp_path):
+    day = [dt.date(2026, 11, 15)]
+    t, _ = make(tmp_path, today=lambda: day[0])
+    t.opt_in()
+    day[0] = dt.date(2026, 11, 16)
+    t.health_tick(0)                         # rolls the 15th; the 16th starts with nothing in it
+    day[0] = dt.date(2026, 11, 17)
+    t.health_tick(0)
+    assert [e["event_date"] for e in _health(t)] == ["2026-11-15"]
+
+
+def test_a_launch_after_a_rollover_while_open_does_not_send_the_day_again(tmp_path):
+    """The rollover saves the new day at once, so a crash before the minute's save cannot resend it."""
+    day = [dt.date(2026, 11, 15)]
+    t, _ = make(tmp_path, today=lambda: day[0])
+    t.opt_in()
+    t.health_tick(3600, soulseek=True)
+    day[0] = dt.date(2026, 11, 16)
+    t.health_tick(3600, soulseek=True)       # rolls the 15th, then the app dies before the minute's save
+    assert len(_health(t)) == 1
+    t2, _ = make(tmp_path, enabled=True, install_id=t.install_id, today=lambda: day[0])
+    assert t2.start_session()["previous_exit"] == "crash"
+    assert [e["event_date"] for e in _health(t2)] == ["2026-11-15"]   # the one already in the outbox
+
+
+def test_a_day_open_with_stats_off_sends_nothing(tmp_path):
+    day = [dt.date(2026, 11, 15)]
+    t, _ = make(tmp_path, today=lambda: day[0])
+    t.health_tick(3600, soulseek=True)
+    day[0] = dt.date(2026, 11, 16)
+    t.health_tick(3600, soulseek=True)
+    assert _health(t) == []
+    assert not (t.data_dir / "telemetry-state.json").exists()
+    t.emit("request_finished", kind="yt_track", state="done")    # the other way a day rolls
+    day[0] = dt.date(2026, 11, 17)
+    t.emit("request_finished", kind="yt_track", state="done")
+    assert not (t.data_dir / "telemetry-state.json").exists() and not (t.data_dir / "telemetry-outbox.jsonl").exists()
 
 
 def test_a_corrupt_outbox_line_is_skipped_and_counted(tmp_path):
