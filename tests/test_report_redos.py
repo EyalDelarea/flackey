@@ -1,9 +1,7 @@
-"""The bug-report redactor stays fast on long unbroken runs, and masks exactly what it masked before.
+"""The bug-report redactor stays fast on long unbroken runs of text, and masks exactly what it masked before.
 
-Code scanning (alerts #25, #26, #27) found that `_PASSWORD_REST`, `_KEY_VALUE` and `_EMAIL` -- and, unflagged,
-`_URL_USERINFO` -- could start a match at every position inside a long run of name-like characters, so their
-cost grew with the square of the run's length. A peer's file name at the length cap, stored in a pick report,
-was enough to freeze the app for seconds per name when the report dialog opened."""
+Code scanning (#25, #26, #27) found patterns whose cost grew with the square of a long run's length; the
+fix anchors each one. These tests hold the speed and pin the output to the old patterns'."""
 
 import random
 import re
@@ -59,7 +57,7 @@ def test_each_fixed_pattern_is_fast_on_a_long_unbroken_run(pattern, text):
 
 
 def test_a_pick_report_full_of_capped_file_names_redacts_quickly():
-    """The realistic route: a peer answers a search with names at the 1,024-character cap."""
+    """Many long file names in one stored record."""
     r = Redactor([], home=HOME, users=["someone"])
     names = "\n".join(f'"filename": "{"_" * 1000}{i}.flac"' for i in range(200))
     start = time.perf_counter()
