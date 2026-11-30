@@ -73,13 +73,23 @@ jobs:
         run: uv run pytest -q
 
   python-audio:
-    name: pytest with ffmpeg and fpcalc
+    name: pytest with ffmpeg and fpcalc (${{ matrix.shard }}/4)
     # The audio tests skip wherever ffmpeg/ffprobe/fpcalc are missing, which is every other job. They
     # get their own job because running them inside the job above added about 55s to it, and the
-    # installer builds wait on that one. Here they run alongside the rest, off the critical path.
+    # installer builds wait on that one. Here they run alongside the rest.
+    #
+    # Split across four runners: on one runner this job took 17 to 48 minutes and was the last thing a
+    # release waited for (34 minutes of the v0.8.4 run's 34.5). Each shard keeps every fourth collected
+    # test (FLACKEY_TEST_SHARD, tests/conftest.py), so the slow test_verify_tiers.py cases are dealt out
+    # evenly. The release job's `needs.python-audio.result` is success only when every shard passed.
     runs-on: ubuntu-latest
-    # Passing runs take 17 to 48 minutes; the cap is for a hang, which otherwise holds the job for six hours.
-    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    # Shards finish in a quarter of the old 17 to 48 minutes; the cap is for a hang, which otherwise
+    # holds the job for six hours.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -132,13 +142,16 @@ jobs:
       - name: pytest (files that use the audio tools)
         # Every test file that gates on the tools (conftest's requires_ffmpeg / requires_fpcalc, or the
         # has_* checks), found at run time so a new one is picked up without editing this. -rs lists
-        # every skip, so the log shows the audio tests ran rather than skipped.
+        # every skip, so the log shows the audio tests ran rather than skipped. A shard that keeps no
+        # test fails (pytest exits 5), and --durations shows where each shard's time went.
+        env:
+          FLACKEY_TEST_SHARD: ${{ matrix.shard }}/4
         run: |
           set -euo pipefail
           mapfile -t files < <(grep -rlE --include='test_*.py' 'requires_(ffmpeg|fpcalc)|has_(ffmpeg|fpcalc)' tests | sort)
           (( ${#files[@]} )) || { echo "::error::no test file uses the audio tools; this job selects nothing"; exit 1; }
           echo "${files[@]}"
-          uv run pytest -q -rs "${files[@]}"
+          uv run pytest -q -rs --durations=15 "${files[@]}"
 
   python-mac:
     name: pytest (macOS)

@@ -1,9 +1,44 @@
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def parse_shard(value: str | None) -> tuple[int, int] | None:
+    """`FLACKEY_TEST_SHARD=k/n` (0 <= k < n) as (k, n); unset or empty means no sharding. Anything else
+    is an error rather than a silent full run, so a typo in the workflow can't quietly test nothing twice."""
+    if not value:
+        return None
+    try:
+        k, n = (int(part) for part in value.split("/"))
+    except ValueError:
+        raise pytest.UsageError(f"FLACKEY_TEST_SHARD must look like 0/4, got {value!r}") from None
+    if not 0 <= k < n:
+        raise pytest.UsageError(f"FLACKEY_TEST_SHARD shard {k} is outside 0..{n - 1}")
+    return k, n
+
+
+def in_shard(index: int, shard: tuple[int, int]) -> bool:
+    """Round-robin rather than contiguous blocks: the slow audio tests sit next to each other (the
+    parametrized cases of test_verify_tiers.py), and dealing them out one by one spreads them evenly."""
+    k, n = shard
+    return index % n == k
+
+
+def pytest_collection_modifyitems(config, items):
+    """The CI audio job runs as several parallel runners, each keeping every n-th collected test. Every
+    runner collects the same files in the same order, so the shards cover the suite exactly once."""
+    shard = parse_shard(os.environ.get("FLACKEY_TEST_SHARD"))
+    if shard is None:
+        return
+    keep = [item for i, item in enumerate(items) if in_shard(i, shard)]
+    dropped = [item for i, item in enumerate(items) if not in_shard(i, shard)]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+    items[:] = keep
 
 
 @pytest.fixture
