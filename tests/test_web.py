@@ -3100,9 +3100,34 @@ def test_the_page_may_not_set_an_envelope_field_of_its_event(client, tmp_path, k
         telemetry.uninstall()
 
 
+def test_setup_run_without_an_answer_stays_unasked_and_sends_nothing(client, tmp_path):
+    """A new owner who goes past the question on Welcome: the whole setup run, through /setup/done, records no
+    answer (so the one-time prompt asks after setup), turns nothing on, and keeps none of the setup events."""
+    from flackey import telemetry
+    from flackey.telemetry import Telemetry
+
+    c = client[0]
+    saved: dict = {}
+    t = Telemetry(tmp_path / "usage", version="0.6.1", url="http://127.0.0.1:9", channel="checkout",
+                  platform_fields={"os": "macos", "os_major": "26", "arch": "arm64"},
+                  persist=lambda **kw: saved.update(kw))
+    telemetry.install(t)
+    try:
+        for step in ("welcome", "folder"):
+            c.post("/api/telemetry/ui", json={"event": "setup_step", "fields": {
+                "step": step, "action": "completed", "time_on_step": "<1s"}})
+        assert c.post("/api/setup/done").json() == {"setup_done": True}
+        state = c.get("/api/telemetry").json()
+        assert state["asked"] is False and state["enabled"] is False and state["id_prefix"] is None
+        assert c.get("/api/telemetry/log").json()["pending"] == []
+        assert "telemetry_asked" not in saved and "telemetry_enabled" not in saved
+    finally:
+        telemetry.uninstall()
+
+
 def test_not_now_marks_the_question_answered_and_leaves_stats_off(client, tmp_path):
-    """The Welcome step left without a choice, "Not now", or the one-time prompt dismissed: all post
-    /asked, which never turns stats on and stops the prompt from being shown again."""
+    """"Not now" on Welcome, or the one-time prompt answered "Not now" or dismissed: all post /asked, which
+    never turns stats on and stops the prompt from being shown again."""
     from flackey import telemetry
     from flackey.telemetry import Telemetry
 

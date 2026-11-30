@@ -55,7 +55,8 @@ function AppBody({ live }: { live: Live }) {
   // What the Ready step is allowed to claim, and nothing else: each is set by the step it belongs to.
   const [telegramSkipped, setTelegramSkipped] = useState(false)
   const [soulseekState, setSoulseekState] = useState<'connected' | 'pending' | 'skipped'>('skipped')
-  // The one-time usage-stats question for an owner who finished setup before Welcome asked it. Shown only
+  // The one-time usage-stats question for an owner who finished setup before Welcome asked it, or who went
+  // past it on Welcome without answering. Shown only
   // while stats can run here, are off, and the question was never answered; any answer, the × included,
   // is remembered by the server, so it never comes back. Hidden on any error: no prompt beats a broken one.
   const [askUsage, setAskUsage] = useState(false)

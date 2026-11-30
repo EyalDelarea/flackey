@@ -74,7 +74,7 @@ describe('usage stats opt-in', () => {
     expect(asked).toHaveBeenCalledTimes(1)
   })
 
-  it('skipping the question leaves stats off, and it is not asked again', async () => {
+  it('skipping the question leaves stats off and records nothing, so it is asked once after setup', async () => {
     vi.spyOn(api, 'telemetry').mockResolvedValue(state)
     const put = vi.spyOn(api, 'setTelemetry').mockResolvedValue(state)
     const asked = vi.spyOn(api, 'telemetryAsked').mockResolvedValue({ ...state, asked: true })
@@ -84,7 +84,7 @@ describe('usage stats opt-in', () => {
     fireEvent.click(screen.getByText('Get started'))
     expect(onStart).toHaveBeenCalled()
     expect(put).not.toHaveBeenCalled()
-    expect(asked).toHaveBeenCalledTimes(1)
+    expect(asked).not.toHaveBeenCalled()     // a skip is not an answer: the one-time card asks after setup
   })
 
   it('quitting or reloading before Get started records nothing: not asked, not enabled, nothing sent', async () => {

@@ -926,14 +926,37 @@ button.sidebar-footer:hover { background: color-mix(in srgb, var(--selection) 50
 /* Dark's link blue is 3.9:1 on the card; lifted toward white it clears 4.5:1 at this size. */
 @media (prefers-color-scheme: dark) { .optin-links .btn-link { color: color-mix(in srgb, var(--link-text) 70%, white); } }
 .optin-card .btn-link:focus-visible, .optin-card .banner-dismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
-/* The two answers are the same size and neither is raised until picked: no default, no nudge. */
-.optin-actions .segmented { display: inline-grid; grid-template-columns: 1fr 1fr; }
-.optin-actions .segmented button { height: 26px; padding: 0 16px; }
 .optin-foot { font-size: 11px; color: var(--secondary); }
+/* On Welcome the card sits in a centred column above a centred Get started, so its heading, answer, links and
+   footnote are centred too; only the points stay left-aligned, as a list reads best. */
+.optin-card:not(.usage-prompt) { gap: 8px; padding: 16px 18px; border-radius: 12px; }
+.optin-card:not(.usage-prompt) .optin-head { justify-content: center; }
+.optin-card:not(.usage-prompt) .optin-title, .optin-card:not(.usage-prompt) .optin-lead,
+.optin-card:not(.usage-prompt) .optin-foot { text-align: center; }
+.optin-card:not(.usage-prompt) .optin-points { grid-template-columns: 1fr; gap: 8px; margin: 6px 0 2px; }
+.optin-card:not(.usage-prompt) .optin-actions { flex-direction: column; align-items: stretch; gap: 10px; margin-top: 4px; }
+.optin-card:not(.usage-prompt) .optin-links { justify-content: center; }
+/* The two answers: two equal tiles side by side, each with its own radio mark. Neither is raised until
+   picked -- no default, no nudge -- and a pick fills only its own mark and edge with the accent. */
+.optin-actions .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0; background: none; }
+.optin-actions .segmented button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 34px;
+  padding: 0 14px; border-radius: 8px; border: .5px solid var(--group-border); background: var(--button);
+  box-shadow: var(--button-shadow); font-size: 13px; font-weight: 500; transition: border-color .15s, background .15s; }
+.optin-actions .segmented button::before { content: ''; flex: none; width: 12px; height: 12px; border-radius: 50%; box-sizing: border-box;
+  border: 1.5px solid color-mix(in srgb, var(--secondary) 70%, transparent); transition: border .15s; }
+.optin-actions .segmented button:not([aria-checked="true"]):hover:not(:disabled) { background: var(--button);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--group-border)); }
+.optin-actions .segmented button[aria-checked="true"] { border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--button)); box-shadow: 0 0 0 .5px var(--accent); }
+.optin-actions .segmented button[aria-checked="true"]::before { border: 4px solid var(--accent); }
+@media (prefers-reduced-motion: reduce) { .optin-actions .segmented button, .optin-actions .segmented button::before { transition: none; } }
 /* The one-time prompt for an owner who set up before Welcome asked: a card at the top of the page, above
    whatever tab is open, pushing it down rather than covering it. As wide as the page's own cards. */
 .optin-card.usage-prompt { width: auto; margin: 12px 20px 14px; padding: 16px 18px; gap: 8px; flex: none; animation: rise .4s cubic-bezier(.2,.7,.2,1) both; }
 .optin-card.usage-prompt .optin-title { font-size: 15px; letter-spacing: -.01em; }
+/* Four points as a balanced 2x2, never three and an orphan; one column once the window is narrow. */
+.optin-card.usage-prompt .optin-points { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; margin: 6px 0 4px; }
+@media (max-width: 760px) { .optin-card.usage-prompt .optin-points { grid-template-columns: 1fr; } }
 /* Same edges as the page's cards once the narrow layout tightens .scroll's padding. */
 @media (max-width: 700px) { .optin-card.usage-prompt { margin: 12px 12px 14px; padding: 14px; } }
 @media (prefers-reduced-motion: reduce) { .optin-card.usage-prompt { animation: none; } }
