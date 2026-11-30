@@ -17,12 +17,13 @@ export default function WelcomeStep({ onStart }: { onStart: () => void }) {
   // The choice is applied here, not on the segment's click, so changing your mind before Get started never
   // switches stats on and off again. The opt-in goes out first and every setup event after it waits on it,
   // so the funnel starts at this click. The wizard itself never waits on it, and a failure leaves stats off.
-  // "Not now", or no choice at all, leaves stats off and only records that the question was asked, so the
-  // one-time prompt for existing owners never follows a new owner out of setup.
+  // "Not now" leaves stats off and records the answer, so the one-time prompt never follows this owner out of
+  // setup. No choice at all is not an answer: stats stay off and nothing is recorded, so that prompt asks
+  // once after setup, and dismissing it there is the "no".
   const start = () => {
     if (available) {
       if (choice === 'share') optIn()
-      else api.telemetryAsked().catch(() => undefined)
+      else if (choice === 'not-now') api.telemetryAsked().catch(() => undefined)
     }
     onStart()
   }

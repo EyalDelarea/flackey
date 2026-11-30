@@ -392,16 +392,61 @@ describe('the one-time usage-stats question for an owner who set up before Welco
     expect(screen.queryByText('Hey! Eyal here 👋')).not.toBeInTheDocument()
   })
 
-  it('never follows a new owner out of setup: Welcome already asked', async () => {
-    const { asked, put } = server()
+  /** A new owner on Welcome: `answer` is what they pick on the card first (nothing, for a skip), then Get
+   *  started, then setup finishes (the status event the server sends once /api/setup/done lands). */
+  async function welcomeThenFinishSetup(answer: 'Share usage stats' | 'Not now' | null) {
     vi.spyOn(api, 'health').mockResolvedValue(health({ setup_done: false }))
-    render(<App />)
+    const view = render(<App />)
     await screen.findByRole('radio', { name: 'Not now' })
-    fireEvent.click(screen.getByText('Get started'))             // skipped the question
-    expect(asked).toHaveBeenCalledTimes(1)
-    expect(put).not.toHaveBeenCalled()
+    if (answer) fireEvent.click(screen.getByRole('radio', { name: answer }))
+    fireEvent.click(screen.getByText('Get started'))
     FakeEventSource.last!.emit('status', { telegram_authorized: false, source_enabled: true, worker_running: false, setup_done: true })
     await screen.findByText('Not connected')
+    return view
+  }
+
+  it('a new owner who skipped it on Welcome is asked once after setup, and dismissing it is final', async () => {
+    const { asked, put } = server()
+    const { unmount } = await welcomeThenFinishSetup(null)
+    expect(asked).not.toHaveBeenCalled()                         // a skip is not an answer
+    expect(put).not.toHaveBeenCalled()                           // and turns nothing on
+    expect(await screen.findByText('Hey! Eyal here 👋')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Share usage stats' })).toHaveClass('btn-primary')
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText('Hey! Eyal here 👋')).not.toBeInTheDocument()
+    expect(asked).toHaveBeenCalledTimes(1)
+    expect(put).not.toHaveBeenCalled()
+    unmount()
+    vi.mocked(api.health).mockResolvedValue(health())
+    render(<App />)                                              // the next launch
+    await screen.findByText('Not connected')
+    await waitFor(() => expect(vi.mocked(api.telemetry).mock.calls.length).toBeGreaterThanOrEqual(3))
+    expect(screen.queryByText('Hey! Eyal here 👋')).not.toBeInTheDocument()
+  })
+
+  it('a new owner who skipped it and then picks Not now on the card is never asked again', async () => {
+    const { asked, put } = server()
+    await welcomeThenFinishSetup(null)
+    fireEvent.click(await screen.findByRole('button', { name: 'Not now' }))
+    expect(screen.queryByText('Hey! Eyal here 👋')).not.toBeInTheDocument()
+    expect(asked).toHaveBeenCalledTimes(1)
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('never follows a new owner out of setup who answered Not now on Welcome', async () => {
+    const { asked, put } = server()
+    await welcomeThenFinishSetup('Not now')
+    expect(asked).toHaveBeenCalledTimes(1)
+    expect(put).not.toHaveBeenCalled()
+    await waitFor(() => expect(vi.mocked(api.telemetry).mock.calls.length).toBeGreaterThanOrEqual(2))
+    expect(screen.queryByText('Hey! Eyal here 👋')).not.toBeInTheDocument()
+  })
+
+  it('never follows a new owner out of setup who chose Share on Welcome, and stats are on', async () => {
+    const { asked, put } = server()
+    await welcomeThenFinishSetup('Share usage stats')
+    expect(put).toHaveBeenCalledWith(true)
+    expect(asked).not.toHaveBeenCalled()
     await waitFor(() => expect(vi.mocked(api.telemetry).mock.calls.length).toBeGreaterThanOrEqual(2))
     expect(screen.queryByText('Hey! Eyal here 👋')).not.toBeInTheDocument()
   })
