@@ -587,11 +587,51 @@ jobs:
             $gzs.CopyTo($out); $out.Dispose(); $gzs.Dispose(); $in.Dispose()
           }
           $slim = (Resolve-Path packaging/build/bin).Path
-          # The full build first, so fixtures are made with it; fpcalc from the slim folder.
+          # The full build first, so fixtures are made with it; fpcalc from the slim folder. Set on this
+          # process, so every pytest started below inherits them.
           $env:PATH = "$full;$slim;$env:PATH"
           $env:FLACKEY_SLIM_FFMPEG = $slim
-          uv run pytest -q -rs tests/test_slim_ffmpeg.py
+          # Run one after another these cases took 14 minutes of a release's 25, the last thing it waited
+          # for. They run as four pytest processes at once instead, each keeping every fourth case
+          # (FLACKEY_TEST_SHARD, tests/conftest.py, as the Linux audio job does). One sync first, then
+          # the venv's own python, so four `uv run`s never race to sync the same environment.
+          uv sync --frozen --inexact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $py = (Resolve-Path .venv/Scripts/python.exe).Path
+          Write-Host "$env:NUMBER_OF_PROCESSORS processors"
+          $collected = & $py -m pytest -q --collect-only -p no:cacheprovider tests/test_slim_ffmpeg.py
+          if ($LASTEXITCODE -ne 0) { $collected; exit $LASTEXITCODE }
+          $expected = [int]([regex]::Match(($collected -join "`n"), '(\d+) tests? collected').Groups[1].Value)
+          if ($expected -lt 1) { $collected; throw 'collected no slim ffmpeg tests' }
+          $n = 4
+          $procs = foreach ($k in 0..($n - 1)) {
+            $env:FLACKEY_TEST_SHARD = "$k/$n"
+            $log = Join-Path $env:RUNNER_TEMP "slim-$k.log"
+            $p = Start-Process -FilePath $py -NoNewWindow -PassThru `
+              -RedirectStandardOutput $log -RedirectStandardError "$log.err" `
+              -ArgumentList @('-m', 'pytest', '-q', '-rs', '--durations=0', '-p', 'no:cacheprovider',
+                              "--basetemp=$(Join-Path $env:RUNNER_TEMP "slim-tmp-$k")", 'tests/test_slim_ffmpeg.py')
+            $null = $p.Handle  # without this, ExitCode can read as null once the process ends
+            [pscustomobject]@{ Shard = $k; Process = $p; Log = $log }
+          }
+          Remove-Item Env:FLACKEY_TEST_SHARD
+          $failed = $false; $passed = 0
+          foreach ($s in $procs) {
+            $s.Process.WaitForExit()
+            $code = $s.Process.ExitCode
+            $out = Get-Content -Raw -LiteralPath $s.Log
+            Write-Host "==> shard $($s.Shard)/$n exited $code"
+            Write-Host $out
+            Get-Content -Raw -LiteralPath "$($s.Log).err" | Write-Host
+            if ($code -ne 0) { $failed = $true }
+            if ($out -match '(\d+) skipped') { Write-Host "::error::shard $($s.Shard) skipped tests"; $failed = $true }
+            $m = [regex]::Match($out, '(\d+) passed')
+            if ($m.Success) { $passed += [int]$m.Groups[1].Value }
+          }
+          # Every collected case passed in exactly one shard: nothing skipped, nothing lost between shards.
+          if ($passed -ne $expected) { Write-Host "::error::$passed of $expected slim ffmpeg tests passed"; $failed = $true }
+          if ($failed) { exit 1 }
+          Write-Host "$passed of $expected passed across $n shards"
       - name: Installer digest
         id: digest
         run: |
