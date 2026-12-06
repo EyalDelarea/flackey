@@ -50,7 +50,8 @@ def stubbed(tmp_path_factory) -> tuple[Path, Path]:
     stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{record}"\n')
     stub.chmod(0o755)
     out = where / "flackey-update-helper"
-    subprocess.run(["clang", "-O2", "-Wall", "-Wextra", "-Werror", f'-DFLACKEY_OPEN_PATH="{stub}"',
+    subprocess.run(["clang", "-O2", "-Wall", "-Wextra", "-Werror", "-mmacosx-version-min=12.0",
+                    f'-DFLACKEY_OPEN_PATH="{stub}"',
                     "-o", str(out), str(SOURCE)], check=True, capture_output=True)
     # A source that stopped honouring the define would quietly run the real `open` on a test bundle.
     assert str(stub).encode() in out.read_bytes(), "the helper was not built with the stub opener"

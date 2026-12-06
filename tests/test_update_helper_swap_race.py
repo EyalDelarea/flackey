@@ -49,7 +49,8 @@ def raced(tmp_path_factory) -> tuple[Path, Path]:
     hook = where / "hook.h"
     hook.write_text(HOOK)
     out = where / "flackey-update-helper"
-    subprocess.run(["clang", "-O2", "-Wall", "-Wextra", "-Werror", f'-DFLACKEY_OPEN_PATH="{stub}"',
+    subprocess.run(["clang", "-O2", "-Wall", "-Wextra", "-Werror", "-mmacosx-version-min=12.0",
+                    f'-DFLACKEY_OPEN_PATH="{stub}"',
                     "-include", str(hook), "-o", str(out), str(SOURCE)], check=True, capture_output=True)
     # A source that stopped calling the hook would make the test below pass without any race happening.
     assert b"hook: move the decoy in" in out.read_bytes(), "the helper was not built with the hook"

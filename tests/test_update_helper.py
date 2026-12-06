@@ -31,8 +31,8 @@ PARENT_ALIVE = 6
 @pytest.fixture(scope="session")
 def helper(tmp_path_factory) -> Path:
     out = tmp_path_factory.mktemp("helper") / "flackey-update-helper"
-    subprocess.run(["clang", "-O2", "-Wall", "-Wextra", "-Werror", "-o", str(out), str(SOURCE)],
-                   check=True, capture_output=True)
+    subprocess.run(["clang", "-O2", "-Wall", "-Wextra", "-Werror", "-mmacosx-version-min=12.0",
+                    "-o", str(out), str(SOURCE)], check=True, capture_output=True)
     return out
 
 
@@ -296,3 +296,25 @@ def test_the_helper_hashes_a_real_shaped_bundle_exactly_as_python_does(helper, t
 def test_a_malformed_digest_is_a_usage_error_and_touches_nothing(helper, tree, digest):
     assert run(helper, tree, digest=digest).returncode == 2
     assert marker_of(tree / TARGET) == "old"
+
+
+CHECK_MIN_MACOS = SOURCE.parent / "check_min_macos.sh"
+
+
+@pytest.mark.parametrize(("target", "passes"), [("12.0", True), ("11.0", True), ("14.0", False)])
+def test_the_build_refuses_a_helper_that_needs_a_newer_macos_than_12(tmp_path, target, passes):
+    """build_app.sh runs this check on the helper it ships. v0.6.0 shipped one built for macOS 14, and
+    nobody on 12 or 13 could update; a check that passes a 14.0 helper would let that happen again."""
+    out = tmp_path / "flackey-update-helper"
+    subprocess.run(["clang", "-O2", f"-mmacosx-version-min={target}", "-o", str(out), str(SOURCE)],
+                   check=True, capture_output=True)
+    result = subprocess.run([str(CHECK_MIN_MACOS), str(out), "12.0"],
+                            capture_output=True, text=True, check=False)
+    assert (result.returncode == 0) is passes, result.stdout + result.stderr
+    if not passes:
+        assert f"needs macOS {target}" in result.stderr
+
+
+def test_the_release_build_checks_the_helper_it_ships():
+    build = (SOURCE.parent / "build_app.sh").read_text()
+    assert 'packaging/check_min_macos.sh "$HELPER_DIR/flackey-update-helper" 12.0' in build
