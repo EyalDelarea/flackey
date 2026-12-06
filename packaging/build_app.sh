@@ -76,6 +76,9 @@ mkdir -p "$HELPER_DIR"
 # SDK, and a helper that needs a newer macOS than the app breaks Update for everyone on an older one.
 clang -O2 -Wall -Wextra -Werror -mmacosx-version-min=12.0 -o "$HELPER_DIR/flackey-update-helper" packaging/update_helper.c
 chmod 755 "$HELPER_DIR/flackey-update-helper"
+# Checked on the binary itself: v0.6.0 shipped a helper needing macOS 14, and users on 12 and 13 could
+# not update. Both CI installer jobs run this script, so the arm64 and x86_64 helpers are each checked.
+packaging/check_min_macos.sh "$HELPER_DIR/flackey-update-helper" 12.0
 
 # A bundle assembled file by file carries no signature, and macOS treats an unsigned-but-modified bundle
 # worse than a plainly unsigned one: an ad-hoc signature is free and makes it merely unsigned.
