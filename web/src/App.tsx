@@ -172,10 +172,6 @@ function AppBody({ live }: { live: Live }) {
     </SetupShell>)
   }
   const update = live.update
-  const dismissUpdate = (version: string | null) => {
-    setUpdateDismissed(version)
-    if (version && live.settings) api.saveSettings(live.settings.library_root, { dismissed_update: version }).then(live.setSettings).catch(() => undefined)
-  }
   const banners: ReactNode[] = []
   // First and on every page: once the stream from Flackey drops, everything on screen is as it was at the
   // last update, and a button pressed on Library or Settings fails with its own puzzling error. Only after
@@ -203,10 +199,10 @@ function AppBody({ live }: { live: Live }) {
   // Only when there is something to click: a newer tag with no installer yet is detail for the
   // Settings page, not a launch-time nag with nowhere for the click to go. `live.update` is null when
   // automatic checks are off, so that switch turns this off with it.
-  // Dismissal is for that one version and is remembered across launches: the Settings dot outlives it, and
-  // the next version shows the banner again. The local copy hides it at once, saved or not.
-  const waved = [updateDismissed, live.settings?.dismissed_update]
-  if (update?.available && !waved.includes(update.latest)) {
+  // Dismissal is deliberately session-only: the Settings dot outlives it, and remembering a brush-off
+  // across launches would need a new stored setting to say how long "not now" lasts. It is for the one
+  // version, so the daily check cannot bring that one back but a newer one still shows.
+  if (update?.available && update.latest !== updateDismissed) {
     const dl = live.updateDownload
     const text = dl?.state === 'downloading'
       ? `Downloading Flackey ${update.latest}… ${dl.percent}%`
@@ -218,7 +214,7 @@ function AppBody({ live }: { live: Live }) {
     // from another tab it left the App version row somewhere below the fold.
     banners.push(<Banner key="update" tone="amber" text={text}
       action={{ label: dl ? 'Show' : 'Update', onClick: () => { setTab('settings'); setFocusUpdate(n => n + 1) } }}
-      onDismiss={() => dismissUpdate(update.latest)} />)
+      onDismiss={() => setUpdateDismissed(update.latest)} />)
   }
   if (askUsage) {
     banners.push(<UsageStatsAsk key="usage" className="usage-prompt" value={null} onChoose={answerUsage}

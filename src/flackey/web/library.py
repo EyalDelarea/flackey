@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import re
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
@@ -373,7 +372,6 @@ def router(store: Store, settings: Settings, status: dict, bundles: Bundles,
                 "lossless_filing_format": settings.lossless_filing_format,
                 "library_layout": settings.library_layout, "library_layouts": list(LIBRARY_LAYOUTS),
                 "auto_update_check": settings.auto_update_check,
-                "dismissed_update": settings.dismissed_update,
                 "extended_mixes": settings.extended_mixes,
                 "ports": _ports(settings),
                 "ranking": {"max_picks": settings.lossless_max_picks,
@@ -423,11 +421,6 @@ def router(store: Store, settings: Settings, status: dict, bundles: Bundles,
             extra["library_layout"] = body["library_layout"]
         if "auto_update_check" in body:
             extra["auto_update_check"] = bool(body["auto_update_check"])
-        if "dismissed_update" in body:
-            version = body["dismissed_update"]
-            if not isinstance(version, str) or not re.fullmatch(r"\d[0-9A-Za-z.+-]{0,31}", version):
-                raise HTTPException(400, "That is not a version number.")
-            extra["dismissed_update"] = version
         if "extended_mixes" in body:
             if body["extended_mixes"] not in EXTENDED_MIXES:
                 raise HTTPException(400, f"Extended mixes must be one of {', '.join(EXTENDED_MIXES)}.")
