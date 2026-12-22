@@ -143,19 +143,20 @@ def envelope_platform() -> dict:
 
 
 def retry_after_s(r: httpx.Response, now: float) -> float | None:
-    """The collector's Retry-After, in seconds from `now` (delta-seconds or an HTTP date), capped."""
+    """The collector's Retry-After, in seconds from `now` (delta-seconds or an HTTP date), capped. None for
+    anything unreadable."""
     raw = (r.headers.get("retry-after") or "").strip()
     if not raw:
         return None
-    if raw.isdigit():
+    if raw.isascii() and raw.isdigit():       # `isdigit` alone takes "²", which float() does not
         return min(float(raw), float(MAX_BACKOFF_S))
     try:
         when = email.utils.parsedate_to_datetime(raw)
-    except (TypeError, ValueError, IndexError):
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=dt.UTC)
+        return min(max(0.0, when.timestamp() - now), float(MAX_BACKOFF_S))
+    except (TypeError, ValueError, IndexError, OverflowError):
         return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=dt.UTC)
-    return min(max(0.0, when.timestamp() - now), float(MAX_BACKOFF_S))
 
 
 def detect_channel() -> str:
@@ -228,7 +229,7 @@ def _refusal(r: httpx.Response, refusals: frozenset[tuple[int, str]] = DELETE_RE
         return None
     try:
         err = r.json().get("error")
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         return None
     return err if (r.status_code, err) in refusals else None
 
@@ -838,7 +839,13 @@ class Telemetry:
             return
         # One batch per turn. A backlog drains DRAIN_GAP_S apart; a failure backs off (jittered, and never
         # sooner than the collector's Retry-After), so a down collector costs one request per wait.
-        ok, more, wait, network_error = await self._send_batch(http)
+        try:
+            ok, more, wait, network_error = await self._send_batch(http)
+        except Exception as e:
+            # Whatever an answer did to us, the next try waits: without this the loop asks again every TICK_S.
+            log.debug("usage stats: send failed", exc_info=True)
+            self.last_send = {"status": "failed", "error": type(e).__name__, "at": self._stamp()}
+            ok, more, wait, network_error = False, True, None, None
         if ok:
             self._backoff = 0.0
             self._next_send = self.clock() + (DRAIN_GAP_S if more else self._normal_wait())
@@ -909,7 +916,7 @@ class Telemetry:
             return False, True, None, type(e).__name__ if isinstance(e, httpx.TransportError) else None
         accepted = None
         if r.status_code == 200:
-            with contextlib.suppress(ValueError, AttributeError):
+            with contextlib.suppress(ValueError, AttributeError, RecursionError):
                 accepted = r.json().get("accepted")
         if isinstance(accepted, list) and SCHEMA_VERSION in accepted:
             self._accepted_at = self.clock()
@@ -959,7 +966,7 @@ class Telemetry:
         rest = self._without(batch)
         stop = False
         if 200 <= r.status_code < 300:
-            with contextlib.suppress(ValueError, AttributeError):
+            with contextlib.suppress(ValueError, AttributeError, RecursionError):
                 stop = bool(r.json().get("stop"))
         if stop:
             # "stop" (a revoked or missing key, or the collector's kill switch) means nothing was stored. Never

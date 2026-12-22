@@ -339,9 +339,9 @@ def make_on_authorized(settings: Settings, status: dict) -> Callable[[], None]:
     "Telegram off" until the next full refresh."""
     def on_authorized() -> None:
         status.update(telegram_authorized=True, telegram_unreachable=False, source_enabled=True)
-        if not settings.source_enabled:
+        if not settings.source_enabled or settings.telegram_skipped:
             # A sign-in after a skipped setup step: the bot is a source again.
-            save_settings(settings, source_enabled=True)
+            save_settings(settings, source_enabled=True, telegram_skipped=False)
     return on_authorized
 
 
@@ -367,13 +367,16 @@ def soulseek_state(settings: Settings, status) -> str:
 
 
 def telegram_health(settings: Settings, status) -> tuple[str | None, str | None]:
-    """The bot's connection as the source events name it, and why it is down; (None, None) when not in use.
+    """The bot's connection as the source events name it, and why it is down; (None, None) when not in use
+    or never signed in (`telegram_skipped`).
     Unlike `telegram_state` it tells an unreachable Telegram from a sign-in that is gone."""
     state = telegram_state(settings, status)
     if state in ("off", "not_set_up"):
         return None, None
     if state == "connected":
         return "ok", None
+    if settings.telegram_skipped:
+        return None, None
     if status.get("telegram_unreachable"):
         return "unreachable", status.get("telegram_unreachable_reason") or "unknown"
     return "signed_out", "not_logged_in"
@@ -398,16 +401,23 @@ def port_closed_reason(status) -> str:
 class SourcesAtLaunch:
     """`source_at_launch`: what was already wrong when the app started, which `source_status_changed` never
     says because it reports changes only. At most one event per source per run of the app; an opt-in mid-run
-    counts as the launch (`started`), and a second one does not say it all again."""
+    counts as the launch (`started`), and a second one does not say it all again.
 
-    def __init__(self, clock: Callable[[], float]):
+    Nothing at all in a run that was in first-time setup: the question is asked on Welcome, before there is an
+    account to be signed in to, so every new install would read as a Telegram failure. The next launch says it."""
+
+    def __init__(self, clock: Callable[[], float], status):
         self._clock = clock
+        self._in_setup = not status.get("setup_done")
         self._said: set[str] = set()
         self._port_due = False           # nothing to say before `app_started`
         self._since = clock()
 
     def started(self, settings: Settings, status) -> None:
         """With `app_started`, which already covers a source that is fine."""
+        self._in_setup = self._in_setup or not status.get("setup_done")      # setup can be run again
+        if self._in_setup:
+            return
         self._port_due, self._since = "port" not in self._said, self._clock()
         for source, (state, reason) in (("telegram", telegram_health(settings, status)),
                                         ("soulseek", soulseek_health(settings, status))):
@@ -418,7 +428,7 @@ class SourcesAtLaunch:
         """The port's first settled state: open at once, closed only once a second check agrees (the first can
         be a false alarm), unknown when neither came within PORT_SETTLE_S of the launch, or of Soulseek being
         switched on if that was later."""
-        if not self._port_due:
+        if not self._port_due or not status.get("setup_done"):
             return
         if not settings.soulseek_enabled:
             self._since = self._clock()
@@ -479,7 +489,7 @@ async def watch_usage(tel: usage.Telemetry, worker, status, settings: Settings, 
                       at_launch: SourcesAtLaunch | None = None) -> None:
     """Sample the sources for the day's health and their transitions, and send `app_started` once the
     sidecar and Telegram have had a moment to settle. Reads only; never raises out."""
-    at_launch = at_launch or SourcesAtLaunch(tel.clock)
+    at_launch = at_launch or SourcesAtLaunch(tel.clock, status)
     last = tel.clock()
     while True:
         await asyncio.sleep(poll_s)
@@ -692,7 +702,7 @@ async def _run_app(settings: Settings, handle: ServerHandle) -> None:
     url = f"http://{display_host}:{settings.web_port}"
 
     # Opting in mid-run counts as this launch's start: the session begins at that click.
-    at_launch = SourcesAtLaunch(tel.clock)
+    at_launch = SourcesAtLaunch(tel.clock, status)
 
     def on_opt_in(info: dict) -> None:
         emit_app_started(settings, status, store, info, tel.opted_in)

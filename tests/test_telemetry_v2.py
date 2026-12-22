@@ -8,10 +8,13 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from telethon.errors import FloodWaitError, MessageIdInvalidError, UnauthorizedError
 
 from flackey import app, telemetry
 from flackey.attempts import AttemptRecorder, download_s
+from flackey.config import Settings
 from flackey.deezer import DeezerError
 from flackey.models import Candidate, Query, Rejection, Verdict
 from flackey.source import deezer_bot
@@ -27,6 +30,7 @@ from flackey.telemetry.client import (
     envelope_platform,
 )
 from flackey.telemetry.schema import schema
+from flackey.web.telegram import router as telegram_router
 from flackey.worker import usage
 
 MAC27 = {"os": "macos", "os_major": "27", "arch": "arm64"}
@@ -150,6 +154,36 @@ def test_a_collector_that_does_not_take_v2_gets_nothing_and_nothing_is_lost(tmp_
     assert t._outbox_lines() == []
 
 
+DEEP = "[" * 200_000
+
+
+@pytest.mark.parametrize("answer", [
+    httpx.Response(200, text=DEEP), httpx.Response(503, headers={"Retry-After": "²".encode()}),
+    httpx.Response(503, headers={"Retry-After": "Mon, 01 Jan 0001 00:00:00 +2300"}),
+    httpx.Response(503, headers={"Retry-After": "9" * 400}), RuntimeError("anything at all"),
+], ids=["deep", "superscript", "year-1", "huge", "raises"])
+@pytest.mark.parametrize("to", ["schemas", "batch"])
+def test_no_answer_makes_the_sender_ask_every_tick(tmp_path, to, answer):
+    now = [1_000_000.0]
+    t, server, asked = client(tmp_path, now), Server(1, 2), []
+    t.opt_in()
+    t.emit("app_started")
+
+    def hostile(request):
+        if request.url.path != f"/v1/{to}":
+            return server(request)
+        asked.append(now[0])
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    for _ in range(12 * 60):
+        tick(t, hostile)
+        now[0] += 5
+    assert 1 <= len(asked) <= 4
+    if to == "schemas" or answer.__class__ is RuntimeError or answer.status_code != 200:
+        assert len(t._outbox_lines()) == 1 and t._dropped == 0
+
+
 def test_a_batch_refused_for_its_schema_is_kept_not_counted_and_asked_about_again(tmp_path):
     """An old pod during a rollout: /v1/schemas said 2, the pod that got the batch did not know it."""
     now = [1_000_000.0]
@@ -211,16 +245,19 @@ def test_events_lost_while_waiting_are_counted_across_a_restart_and_reported_onc
 
 # -- why a file was refused --------------------------------------------------------------------------------------
 
-def _summary(edge="none", quant="clean", tier="reject", fmt="flac", rate=44_100, **kw) -> dict:
+def _summary(edge="none", quant="clean", tier="reject", fmt="flac", rate=44_100, hz=16_000, **kw) -> dict:
     return {"version": "2.0", "tier": tier, "reason": "Secret Artist - Secret Title", "fmt": fmt, "sample_rate": rate,
-            "edge": {"finding": edge, "edge_hz": 19_500}, "quant": {"finding": quant, "codec": "mp3", "z": 9.0},
+            "edge": {"finding": edge, "edge_hz": hz}, "quant": {"finding": quant, "codec": "mp3", "z": 9.0},
             "integrity": {"checked": [], "failed": None}, "container": {}, **kw}
 
 
 @pytest.mark.parametrize(("s", "code"), [
     (_summary("unambiguous"), "edge_unambiguous"),
-    (_summary("unambiguous", tier="unverified"), "edge_ambiguous"),              # demoted by `decide`
-    (_summary("unambiguous", "partial", "unverified"), "quant_partial"),
+    (_summary("unambiguous", tier="unverified", hz=19_500), "edge_ambiguous"),   # demoted by `decide`
+    (_summary("unambiguous", "partial", "unverified", hz=19_500), "quant_partial"),
+    (_summary("unambiguous", hz=19_500), "edge_ambiguous"),                      # "legacy": the old rule's reject
+    (_summary("unambiguous", hz=18_999), "edge_unambiguous"),
+    (_summary("unambiguous", "weak", hz=19_500), "edge_unambiguous"),            # traces agree: not demoted
     (_summary("ambiguous", "weak"), "edge_and_quant_weak"),
     (_summary("ambiguous", tier="unverified"), "edge_ambiguous"),
     (_summary(quant="strong"), "quant_strong"), (_summary(quant="weak", tier="unverified"), "quant_weak"),
@@ -298,7 +335,8 @@ def test_an_attempt_sends_the_transfer_beside_the_whole_attempt(stats, tmp_path)
 # -- why a source is down, and its state at launch ----------------------------------------------------------------
 
 def _settings(**kw):
-    return SimpleNamespace(**{"source_enabled": True, "telegram_configured": True, "soulseek_enabled": True, **kw})
+    return SimpleNamespace(**{"source_enabled": True, "telegram_configured": True, "soulseek_enabled": True,
+                              "telegram_skipped": False, **kw})
 
 
 def _health(handler) -> dict:
@@ -359,7 +397,8 @@ async def test_connect_telegram_says_why_in_a_code(monkeypatch):
 
 
 def _launch(stats, settings, status, at=None):
-    at = at or app.SourcesAtLaunch(lambda: stats[1][0])
+    status.setdefault("setup_done", True)
+    at = at or app.SourcesAtLaunch(lambda: stats[1][0], status)
     at.started(settings, status)
     return at
 
@@ -379,8 +418,8 @@ def test_a_source_down_at_launch_is_said_and_a_healthy_one_is_not(stats):
     ({"reachable": False, "closed_confirmed": True, "mapping": "upnp"}, ("closed", "port_blocked")),
 ])
 def test_the_port_at_launch_is_said_once_when_it_settles(stats, sharing, want):
-    settings, ok = _settings(), {"lossless_provider": {"status": "ok"}}
-    at = app.SourcesAtLaunch(lambda: stats[1][0])
+    settings, ok = _settings(), {"lossless_provider": {"status": "ok"}, "setup_done": True}
+    at = app.SourcesAtLaunch(lambda: stats[1][0], ok)
     at.port(settings, {**ok, "sharing": sharing})
     assert _said(stats[0]) == []                           # not before app_started
     _launch(stats, settings, ok, at)
@@ -421,6 +460,56 @@ def test_a_second_opt_in_in_one_run_does_not_say_it_all_again(stats):
     assert _said(stats[0]) == said
 
 
+def test_a_new_user_who_opts_in_on_welcome_is_no_telegram_failure(stats):
+    t, now = stats
+    off = _settings(soulseek_enabled=False)
+    status = {"setup_done": False, "telegram_authorized": False}
+    at = _launch(stats, off, status)                       # the click on Welcome, before the Telegram step
+    at.port(off, status)
+    status.update(setup_done=True, telegram_authorized=True, lossless_provider={"status": "unreachable"},
+                  sharing={"reachable": False, "closed_confirmed": True})
+    at.port(_settings(), status)
+    _launch(stats, _settings(), status, at)                # opting in again in the same run
+    now[0] += 3600
+    at.port(_settings(), status)
+    assert _said(t) == []
+    _launch(stats, _settings(), status).port(_settings(), status)           # the next launch
+    assert _said(t) == [("soulseek", "unreachable", "unknown"), ("port", "closed", "port_not_mapped")]
+
+
+@pytest.mark.parametrize("source_on", [False, True])       # True: switched on in Settings, never signed in
+def test_a_user_who_only_set_up_soulseek_is_no_telegram_failure(stats, source_on):
+    _launch(stats, _settings(source_enabled=source_on, telegram_skipped=True),
+            {"telegram_authorized": False, "lossless_provider": {"status": "not_logged_in"}})
+    assert _said(stats[0]) == [("soulseek", "not_logged_in", "not_logged_in")]
+
+
+def test_a_user_who_only_set_up_telegram_is_no_soulseek_or_port_failure(stats):
+    settings, status = _settings(soulseek_enabled=False), {"telegram_authorized": True, "sharing": {}}
+    at = _launch(stats, settings, status)
+    stats[1][0] += 3600
+    at.port(settings, status)
+    assert _said(stats[0]) == []
+
+
+def test_an_existing_user_whose_login_expired_is_still_reported(stats):
+    _launch(stats, _settings(), {"telegram_authorized": False, "lossless_provider": {"status": "ok"}})
+    assert _said(stats[0]) == [("telegram", "signed_out", "not_logged_in")]
+
+
+@pytest.mark.parametrize(("status", "skipped"), [
+    ({"telegram_authorized": False}, True), ({"telegram_authorized": True}, False),
+    ({"telegram_authorized": False, "telegram_unreachable": True}, False)])
+def test_skipping_telegram_is_remembered_until_a_sign_in(tmp_path, status, skipped):
+    settings = Settings(_env_file=None, data_dir=tmp_path, library_root=tmp_path / "lib")
+    api = FastAPI()
+    api.include_router(telegram_router(None, status, settings))
+    assert TestClient(api).post("/api/telegram/skip").status_code == 200
+    assert settings.telegram_skipped is skipped
+    app.make_on_authorized(settings, status)()
+    assert settings.source_enabled and not settings.telegram_skipped
+
+
 async def until(done) -> None:
     async with asyncio.timeout(20):
         while not done():
@@ -430,7 +519,7 @@ async def until(done) -> None:
 async def test_the_watcher_reports_the_launch_and_every_drop_with_its_reason(stats, monkeypatch):
     t, _ = stats
     monkeypatch.setattr(app, "emit_app_started", lambda *_a: None)
-    status = {"telegram_authorized": True, "lossless_provider": {"status": "ok"},
+    status = {"setup_done": True, "telegram_authorized": True, "lossless_provider": {"status": "ok"},
               "sharing": {"reachable": True}}
     task = asyncio.create_task(app.watch_usage(t, None, status, _settings(), None, {"previous_exit": "clean"}, 0.001))
     await until(lambda: _said(t) and len(t._sources) == 3)

@@ -85,7 +85,9 @@ def router(login: TelegramLogin | None, status: dict,
         on is the sign-in path's job, see app.on_authorized."""
         if settings is None:
             raise HTTPException(503, "Settings are not available in this process")
-        save_settings(settings, source_enabled=False)
+        # Unreachable is not signed out: the account may be fine, so it does not count as never connected.
+        never = not status.get("telegram_authorized", True) and not status.get("telegram_unreachable")
+        save_settings(settings, source_enabled=False, telegram_skipped=never)
         status["source_enabled"] = False   # health reads it from here, so the sidebar hears about it
         return {"source_enabled": False}
 

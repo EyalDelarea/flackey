@@ -11,7 +11,7 @@ import time
 from .. import telemetry
 from ..models import TERMINAL_STATES, Request, RequestState, Verdict
 from ..telemetry import buckets
-from ..verify import SR
+from ..verify import EDGE_REJECT_ALONE_BELOW_HZ, SR
 
 TAG_SOURCES = ("deezer", "discogs", "deezer+discogs")
 log = logging.getLogger(__name__)
@@ -155,14 +155,14 @@ def reason_code(s: dict, fmt: str = "") -> str:
         return "detector_crashed"
     if (s.get("integrity") or {}).get("failed"):
         return "damaged"
-    edge = (s.get("edge") or {}).get("finding")
+    edge, edge_hz = ((s.get("edge") or {}).get(k) for k in ("finding", "edge_hz"))
     quant = (s.get("quant") or {}).get("finding")
     if (s.get("fmt") or fmt) == "mp3":
         return {"unambiguous": "mp3_edge_low", "ambiguous": "mp3_edge_short"}.get(edge, "unclassified")
     if 0 < (s.get("sample_rate") or 0) < SR:
         return "sample_rate_low"
-    if edge == "unambiguous" and s.get("tier") == "unverified":
-        edge = "ambiguous"       # `decide` demoted it: a genuine master's lowpass can end there too
+    if edge == "unambiguous" and (edge_hz or 0) >= EDGE_REJECT_ALONE_BELOW_HZ and quant not in ("strong", "weak"):
+        edge = "ambiguous"       # as `decide` demotes it. Not read off the tier: in "legacy" that is the old rule's
     if edge == "unambiguous":
         return "edge_unambiguous"
     if quant in ("strong", "partial"):
