@@ -139,13 +139,16 @@ class SlskdClient:
         try:
             r = await self.http.request(method, self.base + path, headers=self._headers, timeout=timeout, **kw)
         except httpx.HTTPError as e:
-            raise LosslessUnavailable(f"slskd unreachable: {type(e).__name__}") from e
+            raise LosslessUnavailable(f"slskd unreachable: {type(e).__name__}",
+                                      "timeout" if isinstance(e, httpx.TimeoutException) else "unavailable") from e
         if r.status_code >= 500:
-            raise LosslessUnavailable(f"slskd http {r.status_code}")
+            raise LosslessUnavailable(f"slskd http {r.status_code}", "http_5xx")
         return r
 
     async def application(self) -> dict:
         r = await self._call("GET", "/application", timeout=5)
+        if r.status_code >= 400:         # a refused key, say: its body is not the application's state
+            raise LosslessUnavailable(f"slskd http {r.status_code}", "http_other")
         return r.json()
 
     async def start_search(self, text: str, *, deadline: float) -> str:
@@ -340,7 +343,7 @@ class SoulseekProvider:
             app = await self.client.application()
         except LosslessUnavailable as e:
             # `error` says which way it failed ("slskd unreachable: ReadTimeout"), for the attempt's log line
-            return {"status": "unreachable", "username": None, "error": str(e)}
+            return {"status": "unreachable", "username": None, "error": str(e), "reason": e.reason}
         server = app.get("server") or {}
         return {"status": "ok" if server.get("isLoggedIn") else "not_logged_in",
                 "username": (app.get("user") or {}).get("username")}

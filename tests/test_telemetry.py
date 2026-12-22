@@ -36,9 +36,10 @@ from flackey.telemetry.client import (
 from flackey.telemetry.errors import code_location
 from flackey.telemetry.schema import SCHEMA_PATH, schema
 
-# The collector's schemas/v1.json.sha256 (EyalDelarea/flackey-telemetry). A change on either side must
+# The collector's schemas/v1.json and v2.json (EyalDelarea/flackey-telemetry). A change on either side must
 # change both, or the collector refuses what the app sends.
 COLLECTOR_V1_SHA256 = "c1190dd263ec55535bf94289bb5f74b4b57aa7c60fc55f3d95047dcbac747393"
+COLLECTOR_V2_SHA256 = "1713f89eaba1152a9ed67c27be02ac1aa231878f122a643a39e6bb0a2f19568a"
 MAC = {"os": "macos", "os_major": "26", "arch": "arm64"}
 FORBIDDEN = ("name", "title", "artist", "path", "url", "query", "user", "peer", "message", "ip", "email")
 
@@ -51,9 +52,19 @@ def make(tmp_path, *, enabled=False, url="http://127.0.0.1:9", transport=None, *
     return t, saved
 
 
+def knows_v2(transport: httpx.MockTransport) -> httpx.MockTransport:
+    """The same collector, up to date: it says it takes schema 2 before `transport` sees any batch. The
+    negotiation itself is tested in test_telemetry_v2.py."""
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/schemas":
+            return httpx.Response(200, json={"accepted": [1, 2], "min": 1, "max": 2})
+        return await transport.handle_async_request(request)
+    return httpx.MockTransport(handler)
+
+
 def run_tick(t: Telemetry, transport: httpx.MockTransport) -> None:
     async def go():
-        async with httpx.AsyncClient(transport=transport) as http:
+        async with httpx.AsyncClient(transport=knows_v2(transport)) as http:
             await t.tick(http)
     asyncio.run(go())
 
@@ -88,7 +99,10 @@ class Collector:
 
 
 def test_schema_is_the_collectors():
-    assert hashlib.sha256(SCHEMA_PATH.read_bytes()).hexdigest() == COLLECTOR_V1_SHA256
+    assert SCHEMA_PATH.name == "telemetry_schema_v2.json"
+    assert hashlib.sha256(SCHEMA_PATH.read_bytes()).hexdigest() == COLLECTOR_V2_SHA256
+    v1 = SCHEMA_PATH.with_name("telemetry_schema_v1.json")          # shipped, so frozen
+    assert hashlib.sha256(v1.read_bytes()).hexdigest() == COLLECTOR_V1_SHA256
 
 
 def test_every_string_field_is_bounded_and_no_field_name_can_hold_content():
@@ -269,7 +283,7 @@ def test_opt_in_makes_a_random_id_and_sends_valid_batches(tmp_path):
     t.emit("request_finished", kind="yt_track", state="done", total_time=buckets.dur(400), passes=1)
     run_tick(t, httpx.MockTransport(collector))
     (batch,) = collector.batches
-    assert batch["schema"] == 1 and batch["install_id"] == t.install_id and batch["dropped"] == 0
+    assert batch["schema"] == 2 and batch["install_id"] == t.install_id and batch["dropped"] == 0
     (ev,) = batch["events"]
     assert ev["event"] == "request_finished" and ev["total_time"] == "5-15m" and ev["channel"] == "checkout"
     assert schema().check_common(ev) is None
@@ -306,7 +320,7 @@ def test_a_refused_batch_is_dropped_and_a_down_collector_keeps_it(tmp_path):
     assert "refused" in t.last_send["error"]
 
 
-@pytest.mark.parametrize("answer", [httpx.Response(400, json={"error": "invalid", "field": "schema"}),
+@pytest.mark.parametrize("answer", [httpx.Response(400, json={"error": "invalid", "field": "event"}),
                                     httpx.Response(403, json={"error": "not_owner"}),
                                     httpx.Response(410, json={"error": "schema_retired", "min": 2})])
 def test_the_collectors_own_refusal_drops_the_batch(tmp_path, answer):
@@ -501,7 +515,7 @@ def test_a_full_outbox_drops_the_oldest(tmp_path, monkeypatch):
 
 def test_a_build_without_the_schema_file_just_has_no_stats(tmp_path, monkeypatch):
     def missing():
-        raise FileNotFoundError("telemetry_schema_v1.json")
+        raise FileNotFoundError("telemetry_schema_v2.json")
     monkeypatch.setattr("flackey.telemetry.client.schema", missing)
     t, _ = make(tmp_path, enabled=True, install_id="5b0e2c1a-0000-4000-8000-000000000000")
     assert not t.available and not t.enabled

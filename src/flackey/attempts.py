@@ -70,6 +70,19 @@ def transfer_marks(timeline: list[dict]) -> tuple[dict | None, dict | None, dict
     return timeline[idx], left, byte
 
 
+def download_s(timeline: list[dict]) -> float | None:
+    """Seconds from the last pick's first byte to its completion: the transfer alone, without the search, the
+    peer's queue or the checks. None unless both happened to that same pick (a failed or cancelled transfer,
+    or an earlier pick that completed before the last one failed)."""
+    enqueue, _, byte = transfer_marks(timeline)
+    if enqueue is None or byte is None:
+        return None
+    pick = enqueue["detail"].get("pick")
+    done = next((e for e in timeline if e["event"] == "completed" and e["detail"].get("pick") == pick
+                 and e["t_ms"] >= byte["t_ms"]), None)
+    return None if done is None else (done["t_ms"] - byte["t_ms"]) / 1000
+
+
 class AttemptRecorder:
     def __init__(self, store: Store, raw_dir: Path, request_id: int, provider: str, query: str,
                  clock: Callable[[], float] = time.monotonic):
@@ -157,7 +170,8 @@ class AttemptRecorder:
                 if search else None,
                 queue_wait=buckets.dur((left_queue["t_ms"] - enqueue["t_ms"]) / 1000) if left_queue else None,
                 first_byte=buckets.dur((byte["t_ms"] - left_queue["t_ms"]) / 1000) if byte and left_queue else None,
-                transfer_time=buckets.dur(total_ms / 1000), speed=buckets.speed_kbps(speed),
+                transfer_time=buckets.dur(total_ms / 1000),
+                download_time=buckets.dur(download_s(self.timeline)), speed=buckets.speed_kbps(speed),
                 file_size=buckets.size_mb(size) if isinstance(size, int) else None,
                 disk_full="disk_full" in names,
                 fingerprint_score=buckets.score(fp_score) if isinstance(fp_score, int | float) else None)

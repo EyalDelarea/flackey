@@ -15,8 +15,9 @@ SCHEMA = json.loads(SCHEMA_PATH.read_text())
 
 
 def test_every_code_the_app_can_send_is_in_the_schema_enum():
-    for event, field in (("request_finished", "failure_reason"), ("source_status_changed", "reason")):
-        assert set(usage.REASONS) == set(SCHEMA["events"][event][field]["enum"]), (event, field)
+    port = {"port_not_mapped", "port_blocked", "port_check_failed"}      # what only a source can be (app.py)
+    for event, field, extra in (("request_finished", "failure_reason", set()), ("source_status_changed", "reason", port)):
+        assert set(usage.REASONS) | extra == set(SCHEMA["events"][event][field]["enum"]), (event, field)
     assert set(usage.OUTCOME_REASON.values()) <= set(usage.REASONS)
     assert usage.outcome_reason("no_pick", no_results=True) == "no_results"
     assert usage.outcome_reason("no_pick") == "no_pick"

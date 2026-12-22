@@ -550,6 +550,7 @@ def summary(analysis: dict | None) -> dict | None:
     cont = analysis.get("container") or {}
     return {
         "version": analysis["version"], "tier": analysis.get("tier"), "reason": analysis.get("reason"),
+        "fmt": analysis["probe"]["fmt"], "sample_rate": analysis["probe"].get("sample_rate"),
         **({"shadow_tier": analysis["shadow_tier"]} if "shadow_tier" in analysis else {}),
         "edge": {"finding": edge_kind, "edge_hz": spec.get("edge_hz"), "drop_db": spec.get("edge_drop_db"),
                  "frames_above_edge": spec.get("frames_above_edge")},

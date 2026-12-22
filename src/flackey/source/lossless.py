@@ -28,10 +28,12 @@ class TooSlow(LosslessError):
 
 
 class LosslessUnavailable(LosslessError):
-    """The sidecar is down or not logged in: nothing to do with this request."""
+    """The sidecar is down or not logged in: nothing to do with this request. `reason` is why, as one of the
+    usage stats' fixed codes, from the exception's type or the HTTP status, never from any text."""
 
-    def __init__(self, msg: str):
+    def __init__(self, msg: str, reason: str = "unknown"):
         super().__init__(msg, "unavailable")
+        self.reason = reason
 
 
 @dataclass

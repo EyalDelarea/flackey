@@ -582,8 +582,8 @@ function usageStats() {
     id_prefix: null, opted_in: enabled ? '2026-11-16' : null, last_send: null }))
   vi_spy(api, 'telemetryUi', async () => ({ ok: true }))
   vi_spy(api, 'telemetryLog', async () => ({ pending: [], sent: [] }))
-  // Field names only, copied from src/flackey/assets/telemetry_schema_v1.json: the sheet lists nothing else.
-  vi_spy(api, 'telemetryCatalog', async () => ({ schema: 1, buckets: {},
+  // Field names only, copied from src/flackey/assets/telemetry_schema_v2.json: the sheet lists nothing else.
+  vi_spy(api, 'telemetryCatalog', async () => ({ schema: 2, buckets: {},
     common: { event: {}, session_id: {}, seq: {}, event_date: {}, app_version: {}, os: {}, os_major: {}, arch: {}, channel: {} },
     events: {
     app_started: { telegram: {}, soulseek: {}, filing_format: {}, library_layout: {}, extended_mixes: {}, auto_update_check: {}, has_ffmpeg: {}, has_fpcalc: {}, library_tracks: {}, port_reachable: {}, days_since_opt_in: {}, previous_exit: {}, updated_from: {} },
@@ -593,7 +593,7 @@ function usageStats() {
     request_finished: { kind: {}, state: {}, failed_stage: {}, route: {}, identified_by: {}, reviewed: {}, passes: {}, lossless_outcome: {}, lossless_no_results: {}, spellings_tried: {}, bot: {}, interpret: {}, verify_tier: {}, filed_format: {}, source_format: {}, bit_depth: {}, tag_source: {}, extended_cut: {}, checks_run: {}, checks_refused: {}, refused_then_passed: {}, retries_by_owner: {}, wait_to_start: {}, total_time: {}, error_class: {}, failure_reason: {}, catalog_reason: {} },
     review_answered: { answer: {}, picked_rank: {}, candidates: {}, top_score: {}, reason_code: {}, wait: {} },
     request_action: { action: {}, from_state: {}, failed_stage: {}, count: {}, result: {} },
-    lossless_attempt_finished: { provider: {}, purpose: {}, outcome: {}, spelling_index: {}, results_seen: {}, survivors: {}, picks_tried: {}, slow_switches: {}, slow_fallback: {}, search_time: {}, queue_wait: {}, first_byte: {}, transfer_time: {}, speed: {}, file_size: {}, disk_full: {}, fingerprint_score: {} },
+    lossless_attempt_finished: { provider: {}, purpose: {}, outcome: {}, spelling_index: {}, results_seen: {}, survivors: {}, picks_tried: {}, slow_switches: {}, slow_fallback: {}, search_time: {}, queue_wait: {}, first_byte: {}, transfer_time: {}, download_time: {}, speed: {}, file_size: {}, disk_full: {}, fingerprint_score: {} },
     quality_check: { route: {}, claimed_format: {}, sample_rate: {}, bit_depth: {}, tier: {}, reason_code: {}, edge_finding: {}, edge: {}, quant_finding: {}, quant_codec: {}, detectors_fired: {}, strength: {}, coverage: {}, integrity_failed: {}, encoder_family: {}, odd_blocksize: {}, duration_mismatch: {}, rule: {}, shadow_tier: {}, detector_version: {}, candidate_index: {}, run_time: {} },
     keep_anyway: { which: {}, rejection_kind: {}, tier: {}, route: {}, claimed_format: {}, reason_code: {}, detectors_fired: {}, strength: {}, coverage: {}, edge: {}, detector_version: {}, listened: {}, decision_delay: {}, result: {} },
     extended_offer_found: { status: {}, word: {}, gain: {}, filed_length: {} },
@@ -601,6 +601,8 @@ function usageStats() {
     health_daily: { uptime: {}, soulseek_up: {}, telegram_up: {}, sessions: {}, crashed_sessions: {}, requests_finished: {} },
     update_step: { stage: {}, result: {}, to_version: {}, trigger: {}, error_code: {}, time: {} },
     source_status_changed: { source: {}, from: {}, to: {}, reason: {} },
+    source_at_launch: { source: {}, state: {}, reason: {} },
+    telegram_delivery: { stage: {}, result: {}, wait: {} },
     error_caught: { where: {}, exc_class: {}, module: {}, function: {}, line: {}, fatal: {} } } }))
 }
 

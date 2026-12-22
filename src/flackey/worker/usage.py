@@ -11,6 +11,7 @@ import time
 from .. import telemetry
 from ..models import TERMINAL_STATES, Request, RequestState, Verdict
 from ..telemetry import buckets
+from ..verify import SR
 
 TAG_SOURCES = ("deezer", "discogs", "deezer+discogs")
 log = logging.getLogger(__name__)
@@ -116,7 +117,7 @@ def quality_check(request_id: int, verdict: Verdict, summary: dict | None, *, ro
             sample_rate=buckets.sample_rate(verdict.sample_rate),
             bit_depth={16: "16", 24: "24", 32: "32"}.get(verdict.bit_depth or 0,
                                                          "other" if verdict.bit_depth else ""),
-            tier=tier, edge_finding=edge.get("finding"),
+            tier=tier, reason_code=verdict_reason(verdict, s), edge_finding=edge.get("finding"),
             edge=buckets.edge_khz(edge.get("edge_hz")) if edge else None,
             quant_finding=quant.get("finding"), quant_codec=codec if codec in ("mp3", "aac", "opus") else None,
             detectors_fired=fired,
@@ -144,11 +145,10 @@ def detectors_fired(s: dict) -> list[str]:
     return fired
 
 
-def reason_code(s: dict) -> str | None:
-    """The refusal's reason as one of the schema's codes, read from the summary's findings the way
-    `verify.decide` reads them. Never the reason sentence itself: that carries the measured numbers."""
-    if not s:
-        return None
+def reason_code(s: dict, fmt: str = "") -> str:
+    """The verdict's reason as one of the schema's codes, read from the summary's findings the way
+    `verify.decide` reads them. Never the reason sentence itself: that carries the measured numbers.
+    `fmt` stands in for a summary stored before it named its own format."""
     if s.get("tier") == "clear":
         return "clear"
     if "error" in s:
@@ -157,6 +157,12 @@ def reason_code(s: dict) -> str | None:
         return "damaged"
     edge = (s.get("edge") or {}).get("finding")
     quant = (s.get("quant") or {}).get("finding")
+    if (s.get("fmt") or fmt) == "mp3":
+        return {"unambiguous": "mp3_edge_low", "ambiguous": "mp3_edge_short"}.get(edge, "unclassified")
+    if 0 < (s.get("sample_rate") or 0) < SR:
+        return "sample_rate_low"
+    if edge == "unambiguous" and s.get("tier") == "unverified":
+        edge = "ambiguous"       # `decide` demoted it: a genuine master's lowpass can end there too
     if edge == "unambiguous":
         return "edge_unambiguous"
     if quant in ("strong", "partial"):
@@ -165,7 +171,18 @@ def reason_code(s: dict) -> str | None:
         return "edge_and_quant_weak" if quant == "weak" else "edge_ambiguous"
     if quant == "weak":
         return "quant_weak"
-    return "insufficient" if edge == "insufficient" else None
+    return "insufficient" if edge == "insufficient" else "unclassified"
+
+
+def verdict_reason(verdict: Verdict, s: dict) -> str:
+    """`reason_code` for a fresh verdict, which also says what a summary cannot: a file refused before any
+    analysis (`verify` returns early for a format it cannot file, and for an MP3 under the bitrate floor)."""
+    fmt = (verdict.fmt or "").lower()
+    if verdict.level == "clear":
+        return "clear"
+    if verdict.analysis is None:
+        return "mp3_bitrate_low" if fmt == "mp3" else "unsupported_format"
+    return "detector_crashed" if "error" in verdict.analysis else reason_code(s, fmt)
 
 
 def detector_version(s: dict) -> str | None:
@@ -187,7 +204,8 @@ def refusal_fields(rejection) -> dict:
         return {}
     edge, quant = s.get("edge") or {}, s.get("quant") or {}
     codec = quant.get("codec") or ""
-    return {"tier": s.get("tier"), "reason_code": reason_code(s), "detectors_fired": detectors_fired(s),
+    fmt = "mp3" if str(rejection.audio_path or "").lower().endswith(".mp3") else ""
+    return {"tier": s.get("tier"), "reason_code": reason_code(s, fmt), "detectors_fired": detectors_fired(s),
             "edge": buckets.edge_khz(edge.get("edge_hz")) if edge else None,
             "strength": buckets.strength(quant.get("score", quant.get("z")), codec) if quant else None,
             "coverage": buckets.coverage(quant.get("cover")) if quant else None,

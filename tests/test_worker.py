@@ -1927,7 +1927,7 @@ def test_quality_check_sends_the_detector_version_verify_really_uses(tmp_path):
         summary = {"version": verify.DETECTOR_VERSION, "tier": "clear", "reason": "clean"}
         usage.quality_check(1, Verdict(True, "flac", 0, 0, "", None), summary, route="soulseek", rule="tiers",
                             run_s=2.0)
-        refusal = SimpleNamespace(analysis=json.dumps(summary))
+        refusal = SimpleNamespace(analysis=json.dumps(summary), audio_path=None)
         assert usage.refusal_fields(refusal)["detector_version"] == verify.DETECTOR_VERSION
     finally:
         telemetry.uninstall()

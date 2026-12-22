@@ -425,14 +425,14 @@ class LosslessMixin:
                 if stop:
                     break
                 continue
-            won, landed, _ = race.landed
+            won, landed, won_n = race.landed
             if race.lost is not None and not race.lost_moved:
                 stuck_peers.add(race.lost.username)   # its queue held us while the other copy came in whole
                 # Booked across requests only when the loser is the stalled first pick, which sat the whole
                 # race delay and more: a racer cancelled seconds after it was asked had no time to send.
                 if race.lost is file and race.lost.username != won.username:
                     self._never_sent(rec, req, race.lost.username)
-            hit, outcome = await self._check_landed(rec, req, ref, won, landed, acoustic)
+            hit, outcome = await self._check_landed(rec, req, ref, won, landed, acoustic, won_n)
             if hit is not None:
                 return self._filed(rec, hit)
             if settle(won, outcome, [], None) or stop:
@@ -503,7 +503,7 @@ class LosslessMixin:
         landed, outcome = await self._fetch(provider, rec, req, file, n, slow, measured)
         if landed is None:
             return None, outcome
-        return await self._check_landed(rec, req, ref, file, landed, acoustic)
+        return await self._check_landed(rec, req, ref, file, landed, acoustic, n)
 
     async def _race(self, provider: LosslessProvider, rec: AttemptRecorder, req: Request, file, n: int,
                     slow: SlowRule | None, measured: list[TooSlow], racer, may_race) -> Race:
@@ -626,10 +626,10 @@ class LosslessMixin:
         return landed, ""
 
     async def _check_landed(self, rec: AttemptRecorder, req: Request, ref: Reference, file, landed: Path,
-                            acoustic: Acoustic) -> tuple[LosslessHit | None, str]:
+                            acoustic: Acoustic, n: int) -> tuple[LosslessHit | None, str]:
         """A landed transfer, moved off slskd's folder and checked through to a converted file."""
         s = self.settings
-        rec.event("completed", ms=rec.elapsed_ms(), bytes=landed.stat().st_size)
+        rec.event("completed", pick=n, ms=rec.elapsed_ms(), bytes=landed.stat().st_size)
         s.tmp_dir.mkdir(parents=True, exist_ok=True)
         tmp = s.tmp_dir / f"req{req.id}-lossless.{file.extension}"    # never the peer's file name (spec §16.2)
         try:
