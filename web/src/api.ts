@@ -117,6 +117,8 @@ export interface AppSettings { library_root:string; data_dir:string; version:str
   lossless_filing_format?:string; filing_formats?:string[];
   /** AIFF on the Mac, FLAC on Windows (its window cannot play AIFF). Absent from an older server: AIFF. */
   default_filing_format?:string; auto_update_check?:boolean;
+  /** The version whose update banner was closed; a newer one shows it again. */
+  dismissed_update?:string|null;
   /** Extended mixes (issue #187): 'off', 'ask' (offered on the Done row once found) or 'always'
    *  (downloaded instead). Absent from an older server: off. */
   extended_mixes?:ExtendedMixes;
@@ -270,7 +272,7 @@ export const api = {
   playlists: () => call<Playlist[]>('/api/playlists'),
   stats: () => call<Stats>('/api/stats'),
   settings: () => call<AppSettings>('/api/settings'),
-  /** `trigger` says who asked, for the `update_step` usage stat: the launch's own check or Settings. */
+  /** `trigger` says who asked, for the `update_step` usage stat: the app's own check (at launch, then daily) or Settings. */
   update: (trigger: 'auto' | 'manual') => call<UpdateStatus>(`/api/update?trigger=${trigger}`),
   // No URL is passed: the server looks the release up again for itself, so a page left open on a stale
   // check cannot name what gets downloaded and opened.
@@ -283,7 +285,7 @@ export const api = {
   uploadBugReport: (body: BugContext & { description: string; steps: string; preview_id: string }) => post<BugUploaded>('/api/bug-report/upload', body),
   revealBugReport: () => post<{ ok: boolean }>('/api/bug-report/reveal'),
   saveSettings: (library_root: string, extra: Partial<{ lossless_filing_format: string; library_layout: string; auto_update_check: boolean;
-    extended_mixes: ExtendedMixes }> = {}) =>
+    extended_mixes: ExtendedMixes; dismissed_update: string }> = {}) =>
     call<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify({ library_root, ...extra }) }),
   reveal: (path: string) => post<{ ok: boolean }>('/api/reveal', { path }),
   pickFolder: (initial: string | null) => post<{ path: string | null }>('/api/pick-folder', { initial }),

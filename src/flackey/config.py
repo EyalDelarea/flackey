@@ -21,7 +21,7 @@ XDG_DATA_DIR = Path("~/.config/flackey")
 FILE_PREFIX = "flackey"
 FILE_KEYS = ("library_root", "telegram_api_id", "telegram_api_hash",
              "slskd_url", "slskd_api_key", "slskd_downloads_dir", "lossless_filing_format", "library_layout",
-             "source_enabled", "auto_update_check", "window_size", "extended_mixes",
+             "source_enabled", "auto_update_check", "dismissed_update", "window_size", "extended_mixes",
              "telemetry_enabled", "telemetry_install_id", "telemetry_install_secret", "telemetry_opted_in",
              "telemetry_asked")
 PATH_KEYS = ("library_root", "slskd_downloads_dir")
@@ -92,6 +92,8 @@ class Settings(BaseSettings):
     # On by default so an owner ends up on the latest release without hunting for it; /api/update still
     # only ever surfaces a stable release with a built installer, never a prerelease or a broken one.
     auto_update_check: bool = True
+    # The version whose "is available" banner the owner closed. A newer version shows the banner again.
+    dismissed_update: str | None = None
     # The size the desktop window was last closed at, written by `desktop.remember_window_size`. None
     # until the owner has moved a corner, which is what lets a first launch open at `desktop.MAIN_SIZE`
     # without that default then overwriting every later choice. Stored rather than derived because the

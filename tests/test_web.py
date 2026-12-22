@@ -14,7 +14,7 @@ import respx
 
 import flackey.web.update
 from flackey import __version__
-from flackey.config import Settings, default_filing_format
+from flackey.config import Settings, _read_settings_file, default_filing_format
 from flackey.deezer import DeezerApi
 from flackey.events import EventBus, Status
 from flackey.inbox import Inbox
@@ -1828,7 +1828,7 @@ def test_settings_get_and_put(client, tmp_path: Path):
                  "slskd_downloads_dir": str(settings.slskd_downloads),
                  "lossless_filing_format": settings.lossless_filing_format,
                  "library_layout": "artist", "library_layouts": ["artist", "month", "day", "flat"],
-                 "auto_update_check": True, "extended_mixes": "ask",
+                 "auto_update_check": True, "dismissed_update": None, "extended_mixes": "ask",
                  "ports": {"app": {"port": 8765, "host": "127.0.0.1", "public": False},
                            "sidecar": {"port": 5030, "host": "127.0.0.1", "public": False},
                            "soulseek_listen": {"port": 50300, "host": "0.0.0.0", "public": True}},
@@ -1848,6 +1848,13 @@ def test_settings_get_and_put(client, tmp_path: Path):
     assert r.status_code == 200 and r.json()["auto_update_check"] is False
     assert settings.auto_update_check is False
     assert c.get("/api/settings").json()["auto_update_check"] is False
+    # The version whose update banner was closed: kept for the next launch, and only ever a version
+    r = c.put("/api/settings", json={"library_root": str(new), "dismissed_update": "0.9.0"})
+    assert r.status_code == 200 and r.json()["dismissed_update"] == "0.9.0"
+    assert '"dismissed_update": "0.9.0"' in settings.settings_path.read_text()
+    assert Settings(_env_file=None, **_read_settings_file(settings.settings_path)).dismissed_update == "0.9.0"
+    for bad in ("", "latest!", "1" * 40, 9, None):
+        assert c.put("/api/settings", json={"library_root": str(new), "dismissed_update": bad}).status_code == 400
     # issue #187: offered by default, saved like any other setting, and only one of its three answers
     r = c.put("/api/settings", json={"library_root": str(new), "extended_mixes": "always"})
     assert r.status_code == 200 and r.json()["extended_mixes"] == "always" and settings.prefer_extended

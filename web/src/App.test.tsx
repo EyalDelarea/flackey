@@ -196,12 +196,42 @@ describe('the update banner', () => {
 
   it('can be waved away, and leaves the sidebar dot behind when it is', async () => {
     await availableUpdate()
+    vi.spyOn(api, 'saveSettings').mockResolvedValue({ ...settings, dismissed_update: '0.1.3' })
     render(<App />)
     await screen.findByText('Flackey 0.1.3 is available.')
     expect(document.querySelector('.nav-badge')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     await waitFor(() => expect(screen.queryByText('Flackey 0.1.3 is available.')).not.toBeInTheDocument())
     expect(document.querySelector('.nav-badge')).toBeInTheDocument()
+  })
+
+  it('stays away for a dismissed version, at the next launch too, and returns for a newer one', async () => {
+    await availableUpdate()
+    const save = vi.spyOn(api, 'saveSettings').mockResolvedValue({ ...settings, dismissed_update: '0.1.3' })
+    const first = render(<App />)
+    await screen.findByText('Flackey 0.1.3 is available.')
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith(settings.library_root, { dismissed_update: '0.1.3' }))
+    first.unmount()
+
+    vi.spyOn(api, 'settings').mockResolvedValue({ ...settings, dismissed_update: '0.1.3' })
+    const second = render(<App />)
+    await waitFor(() => expect(document.querySelector('.nav-badge')).toBeInTheDocument())
+    expect(screen.queryByText('Flackey 0.1.3 is available.')).not.toBeInTheDocument()
+    second.unmount()
+
+    vi.spyOn(api, 'settings').mockResolvedValue({ ...settings, dismissed_update: '0.1.2' })
+    render(<App />)
+    await screen.findByText('Flackey 0.1.3 is available.')
+  })
+
+  it('a dismissal that could not be saved still hides the banner', async () => {
+    await availableUpdate()
+    vi.spyOn(api, 'saveSettings').mockRejectedValue(new Error('no'))
+    render(<App />)
+    await screen.findByText('Flackey 0.1.3 is available.')
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(screen.queryByText('Flackey 0.1.3 is available.')).not.toBeInTheDocument())
   })
 
   it('follows the download once one is running', async () => {
