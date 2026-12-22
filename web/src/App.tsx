@@ -41,7 +41,7 @@ function AppBody({ live }: { live: Live }) {
   const watching = useWatchedPlaylists([...live.bundles.values()])
   const [selectedPlaylist, setSelectedPlaylist] = useState<number | null>(null)
   const [reconnecting, setReconnecting] = useState(false)
-  const [updateDismissed, setUpdateDismissed] = useState(false)
+  const [updateDismissed, setUpdateDismissed] = useState<string | null>(null)
   // What the open report is about: `{}` for the general one, a request id for a failed row's (issue #165).
   const [reporting, setReporting] = useState<{ requestId?: number } | null>(null)
   // A counter, not a boolean: pressing the banner twice should scroll twice, and the second
@@ -200,8 +200,9 @@ function AppBody({ live }: { live: Live }) {
   // Settings page, not a launch-time nag with nowhere for the click to go. `live.update` is null when
   // automatic checks are off, so that switch turns this off with it.
   // Dismissal is deliberately session-only: the Settings dot outlives it, and remembering a brush-off
-  // across launches would need a new stored setting to say how long "not now" lasts.
-  if (update?.available && !updateDismissed) {
+  // across launches would need a new stored setting to say how long "not now" lasts. It is for the one
+  // version, so the daily check cannot bring that one back but a newer one still shows.
+  if (update?.available && update.latest !== updateDismissed) {
     const dl = live.updateDownload
     const text = dl?.state === 'downloading'
       ? `Downloading Flackey ${update.latest}… ${dl.percent}%`
@@ -213,7 +214,7 @@ function AppBody({ live }: { live: Live }) {
     // from another tab it left the App version row somewhere below the fold.
     banners.push(<Banner key="update" tone="amber" text={text}
       action={{ label: dl ? 'Show' : 'Update', onClick: () => { setTab('settings'); setFocusUpdate(n => n + 1) } }}
-      onDismiss={() => setUpdateDismissed(true)} />)
+      onDismiss={() => setUpdateDismissed(update.latest)} />)
   }
   if (askUsage) {
     banners.push(<UsageStatsAsk key="usage" className="usage-prompt" value={null} onChoose={answerUsage}
