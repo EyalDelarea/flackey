@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta, tzinfo
 
 from ..models import (
+    BOT_NO_RESULTS_MARK,
     MISS_REASON,
     Candidate,
     CatalogTrack,
@@ -65,9 +66,26 @@ class FailureRecord:
     candidate: Candidate | None = None
 
 
+BOT_WORDS_OUT = "[not included]"
+_AFTER_BOT_WORDS = "); no artist and title could be read"      # our own sentence goes on (`_search_on_the_request`)
+
+
+def without_bot_words(message: str | None) -> str | None:
+    """A row's message without what the Telegram bot wrote. The whole of it, however many lines: rows written
+    up to 0.8.5 kept the bot's line breaks."""
+    at = message.find(BOT_NO_RESULTS_MARK) if message else -1
+    if at < 0:
+        return message
+    at += len(BOT_NO_RESULTS_MARK)
+    after = message.rfind(_AFTER_BOT_WORDS, at)
+    return message[:at] + BOT_WORDS_OUT + (message[after:] if after >= 0 else "")
+
+
 def load(store: Store, request_id: int) -> FailureRecord:
-    """Raises KeyError for a request that is not there any more -- removed while the dialog was open."""
+    """Raises KeyError for a request that is not there any more -- removed while the dialog was open. Without
+    the Telegram bot's words from here on, so nothing built on the record can carry them."""
     req = store.get_request(request_id)
+    req.error_message, req.flag_reason = without_bot_words(req.error_message), without_bot_words(req.flag_reason)
     candidate = None
     if req.chosen_candidate_id is not None:
         try:
@@ -269,7 +287,8 @@ def record_json(rec: FailureRecord) -> str:
                       indent=2, ensure_ascii=False, default=str) + "\n"
 
 
-_RECORD_START = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\.\d{3} (\w+)\s")
+RECORD_START = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\.\d{3} (\w+)\s")
+RECORD_START_ANYWHERE = re.compile(RECORD_START.pattern, re.MULTILINE)
 # Every way a log line names a request: the worker's `req#12`, the attempt recorder's `req=12`, and the
 # access log's `/api/requests/12/...` for what the owner pressed on the row.
 _ANY_REQUEST = re.compile(r"\breq[#=]\d+|/requests/\d+")
@@ -328,7 +347,7 @@ def narrow_log(text: str, request_id: int, start: datetime, end: datetime, tz: t
     out: list[str] = []
     keep = untagged = False
     for line in text.splitlines(keepends=True):
-        m = _RECORD_START.match(line)
+        m = RECORD_START.match(line)
         if m:
             untagged = False
             if mine.search(line):

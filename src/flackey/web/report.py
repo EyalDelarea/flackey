@@ -41,10 +41,21 @@ from .. import __version__
 from .. import telemetry as usage
 from ..config import Settings, platform_name
 from ..logsetup import BACKUPS, LOG_FILE
+from ..models import BOT_NO_RESULTS_MARK, BOT_REPLY_MARK
 from ..slskd_config import read_api_key, read_password, read_username, read_web_credentials
 from ..store import Store
 from ..tools import missing_helpers
-from .failure import FailureRecord, diagnose, narrow_log, record_json, record_text, window
+from .failure import (
+    BOT_WORDS_OUT,
+    RECORD_START,
+    RECORD_START_ANYWHERE,
+    FailureRecord,
+    diagnose,
+    narrow_log,
+    record_json,
+    record_text,
+    window,
+)
 from .failure import cap as cap_words
 from .failure import load as load_failure
 from .guard import from_the_app
@@ -164,6 +175,30 @@ _SESSION = re.compile(r"(?i)(?<![\w-])(session(?:[_-]?id)?|sid)(\s*=\s*)([^\s&;,
 _NAMED_SESSION = re.compile(r"(?i)(?<![\w-])([\w-]+_session(?:[_-]?id)?(?:_\d+)?)(\s*=\s*)"
                             r"(?![^\s&;,\"']*(?:[/\\]|\.session\b))([^\s&;,\"']+)")
 
+# The Telegram bot's own words, which may greet the owner by name. Rows and logs lose them whole, line breaks
+# and all, before they get here (`without_bot_words`, `_log_without_bot_words`); this catches the marks anywhere
+# else, to the end of the line, to the closing of our own sentence, or to the quote that ends a JSON line.
+_BOT_REPLY = re.compile(re.escape(BOT_REPLY_MARK) + r"[^\n]+")
+_BOT_NO_RESULTS = re.compile(re.escape(BOT_NO_RESULTS_MARK) +
+                             r"[^\n]+?(?=\)?; no artist and title|; bot reply: |\",?(?:\n|$)|\n|$)")
+
+
+def _log_without_bot_words(text: str) -> str:
+    """A log with each record cut where it starts to quote the bot. To the end of the record, not of the line:
+    versions up to 0.8.5 logged the bot's line breaks as they came."""
+    out: list[str] = []
+    quoting = False
+    for line in text.splitlines(keepends=True):
+        if RECORD_START.match(line):
+            quoting = False
+        if quoting:
+            continue
+        at = min((i for i in (line.find(m) + len(m) for m in (BOT_REPLY_MARK, BOT_NO_RESULTS_MARK) if m in line)),
+                 default=None)
+        quoting = at is not None
+        out.append(line if at is None else line[:at] + BOT_WORDS_OUT + "\n")
+    return "".join(out)
+
 
 def _spellings(secret: str) -> set[str]:
     """`secret` as itself and as it would read inside a URL or a JSON string."""
@@ -226,6 +261,8 @@ class Redactor:
     def __call__(self, text: str) -> str:
         # The home folder before the known values: a Soulseek name that equals the macOS user name would
         # otherwise turn `/Users/eyal/Music` into `/Users/<redacted>/Music` instead of the tidier `~/Music`.
+        text = _BOT_NO_RESULTS.sub(BOT_NO_RESULTS_MARK + BOT_WORDS_OUT, text)
+        text = _BOT_REPLY.sub(BOT_REPLY_MARK + BOT_WORDS_OUT, text)
         text = self._home_pattern.sub("~", text)
         text = _OTHER_HOME.sub("/Users/<user>", text)
         text = _OTHER_LINUX_HOME.sub("/home/<user>", text)
@@ -441,13 +478,15 @@ def _cut(text: str, chars: int | None = None) -> str:
     if len(text) <= chars:
         return text
     cut = text[-chars:]
-    # Start on a whole line, and say that the start is not the start.
-    return "[… earlier lines left out …]\n" + cut[cut.find("\n") + 1:]
+    # Start on a whole record, and say that the start is not the start: the rest of a record cut in two says
+    # nothing on its own. A log without dated records starts on a whole line.
+    whole = RECORD_START_ANYWHERE.search(cut, cut.find("\n") + 1)
+    return "[… earlier lines left out …]\n" + cut[whole.start() if whole else cut.find("\n") + 1:]
 
 
 def _tail(path: Path) -> str | None:
     text = _read(path)
-    return None if text is None else _cut(text)
+    return None if text is None else _cut(_log_without_bot_words(text))
 
 
 def request_log(settings: Settings, failure: FailureRecord, tz: tzinfo | None = None) -> str:
@@ -457,7 +496,7 @@ def request_log(settings: Settings, failure: FailureRecord, tz: tzinfo | None = 
     start, end = window(failure.request)
     names = [f"{LOG_FILE}.{n}" for n in range(BACKUPS, 0, -1)] + [LOG_FILE]
     r = failure.request
-    text = "".join(narrow_log(t, r.id, start, end, tz, own_links=(r.source_url, r.raw_text))
+    text = "".join(narrow_log(_log_without_bot_words(t), r.id, start, end, tz, own_links=(r.source_url, r.raw_text))
                    for t in (_read(settings.data_dir / n) for n in names) if t)
     return _cut(text) if text else "No log lines about this track are left: the log has moved on since.\n"
 

@@ -69,27 +69,40 @@ class PipelineMixin:
             # keys at all, is not connected to anything. The pass carries on as if the bot were off.
             source_why = bot_paused(self.settings.telegram_configured)
             self._bot_skipped.add(req.id)
+        elif self.settings.source_enabled and query.artist and query.title and self._bot_resting(req):
+            source_why = "the Deezer bot did not answer earlier"      # a Soulseek-only look
         elif self.settings.source_enabled:
             source_why = "no Deezer candidates"
             try:
                 cands = await self.source.search(query)
-            except SourceUnauthorized:
+            except SourceUnauthorized as e:
+                self._bot_gave_no_file(req, e)
                 raise  # handled in process(): subclass of SourceError, so it must be caught before it
             except SourceNotFound as e:
                 # Not a verdict any more: the request's own words can still reach Soulseek below.
                 source_why = f"the Deezer bot found nothing ({e})"
-                log.info("req#%d not found at source: %s", req.id, e)
-            except SourceTimeout as e:
-                # Telegram dropped, or the bot was slow: nothing about the track (TELEGRAM_RETRY_WAITS_S).
-                usage.failure_reason(req.id, usage.reason_of(e))
-                await self._retry_after_telegram(req, f"source error: {e}")
-                return None
+                self._bot_gave_no_file(req, e, answered=True)
             except SourceError as e:
+                self._bot_gave_no_file(req, e)
                 usage.failure_reason(req.id, usage.reason_of(e))
+                why = self._soulseek_may_change(req)
+                spent = (self._telegram_hour_spent(req) if isinstance(e, SourceTimeout)
+                         else req.attempts + 1 >= MAX_ATTEMPTS)
+                if query.artist and query.title and (why and req.attempts >= MAX_ATTEMPTS or
+                                                     spent and self._lossless_allowed(req)):
+                    # A look of the long Soulseek wait, or a new track whose retries of the bot are spent. It is
+                    # Soulseek's turn, with or without the bot: ending the pass here would end the track without
+                    # a search. The same route, with the same checks, as when the bot is off or finds nothing.
+                    await self._search_on_the_request(req, query, None, f"source error: {e}")
+                    return None
+                if isinstance(e, SourceTimeout):
+                    # Telegram dropped, or the bot was slow: nothing about the track (TELEGRAM_RETRY_WAITS_S).
+                    await self._retry_after_telegram(req, f"source error: {e}", long_after=why)
+                    return None
                 # The source may be back in an hour and would offer a lossy fallback the query-only
                 # path does not have; a retry is worth more than a Soulseek-or-nothing pass now. (A
                 # Beatport match used to send this pass to Soulseek instead; there is none any more.)
-                await self._retry_or_fail(req, f"source error: {e}")
+                await self._retry_or_fail(req, f"source error: {e}", long_after=why)
                 return None
 
         if not cands:
@@ -289,6 +302,9 @@ class PipelineMixin:
                 self._bot_skipped.add(req.id)
             await self._no_route(req)
             return
+        if hit is None and cand.source != QUERY_SOURCE and self._bot_resting(req):
+            await self._no_route(req)      # a Soulseek-only look: back to the wait
+            return
         if hit is not None and hit.reference.from_query and cand.source == QUERY_SOURCE:
             reading = self._reading_that_found(req, hit.reference)
             if reading is not None:
@@ -315,19 +331,19 @@ class PipelineMixin:
                 # than asking each of them to remember to make its own names unique.
                 fetch_dir = self.settings.tmp_dir / f"req{req.id}"
                 tmp = await self.source.fetch(cand, fetch_dir)
+                self.store.update_request(req.id, bot_outcome=None, bot_asked_at=None)
                 self._telegram_answered(req)   # a file arrived: the next miss gets the whole hour again
-            except SourceUnauthorized:
+            except SourceUnauthorized as e:
                 self.store.update_request(req.id, fetch_source=None)
+                self._bot_gave_no_file(req, e)
                 raise
             except SourceError as e:
                 self.store.update_request(req.id, fetch_source=None)
                 # Noted here as the search's failure is above: without it a give-up reads its reason off
                 # the Soulseek attempt, and a bot that timed out was sent as `peer_queue_timeout`.
                 usage.failure_reason(req.id, usage.reason_of(e))
-                if isinstance(e, SourceTimeout):
-                    await self._retry_after_telegram(req, f"source error: {e}")
-                else:
-                    await self._retry_or_fail(req, f"source error: {e}")
+                self._bot_gave_no_file(req, e)
+                await self._after_failed_fetch(req, e)
                 return
         else:
             tmp = hit.path

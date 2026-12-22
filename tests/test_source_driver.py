@@ -2,16 +2,17 @@
 both the timeout and the UnauthorizedError -> SourceUnauthorized mapping (see final-fix-report)."""
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from telethon.errors import UnauthorizedError
+from telethon.errors import FloodWaitError, MessageIdInvalidError, UnauthorizedError
 
 from flackey.config import Settings
 from flackey.deezer import DeezerError, DeezerTrack
 from flackey.models import Candidate, Query, RequestKind, RequestState
 from flackey.notify import MemoryNotifier
-from flackey.source.base import SourceTimeout, SourceUnauthorized
-from flackey.source.deezer_bot import DeezerBotSource
+from flackey.source.base import SourceError, SourceNotFound, SourceTimeout, SourceUnauthorized
+from flackey.source.deezer_bot import MAX_DOCUMENT_BYTES, DeezerBotSource
 from flackey.store import Store
 from flackey.worker import LOGIN_REQUIRED, Worker
 
@@ -446,3 +447,104 @@ async def test_a_network_blip_leaves_the_session_alone_and_retries(tmp_path: Pat
     # A blip is Telegram's trouble, not the request's: it waits without spending an attempt.
     assert r.attempts == 0 and "Telegram trouble" in r.flag_reason
     assert status["telegram_authorized"] is True
+
+
+# ---- what the bot said instead of sending the file ----------------------------------------------------------
+
+
+class _Says:
+    document = None
+    buttons = None
+
+    def __init__(self, text):
+        self.text = text
+
+
+class _ScriptedClient(FakeClient):
+    """The bot's messages in order, then silence."""
+    def __init__(self, *messages, download=None):
+        super().__init__(None, download)
+        self._messages = list(messages)
+
+    def conversation(self, username, timeout=None):
+        client = self
+
+        class Conv(FakeConversation):
+            async def get_response(self, anchor=None):
+                if client._messages:
+                    return client._messages.pop(0)
+                raise TimeoutError
+
+        return FakeConversationCtx(Conv(None))
+
+
+def _asked(client, popup=None, click_error=None):
+    class Menu:
+        async def click(self, *args, **kwargs):
+            if click_error is not None:
+                raise click_error
+            return None if popup is None else SimpleNamespace(message=popup)
+
+    source = DeezerBotSource(client, "bot", deezer=None, fetch_timeout=0.05)
+    source._menus[_candidate().source_ref] = Menu()
+    return source
+
+
+@pytest.mark.parametrize("texts,popup,code", [
+    ([], None, "no_reply"),
+    (["Join our channel first"], None, "text_only"),
+    (["Downloading: 2 Unlimited - No Limit"], None, "text_only"),        # a title is not a verdict
+    (["Loading...", "Daily limit reached, come back tomorrow"], None, "rate_limited"),
+    (["Too many requests"], None, "rate_limited"),
+    ([], "You have exceeded your download limit", "rate_limited"),       # a popup on the button, no message
+    (["Sorry, this track is no longer available"], None, "not_found"),
+    ([""], None, "other"),                                               # a picture, say
+])
+async def test_a_fetch_without_a_file_says_how_the_bot_answered(tmp_path: Path, texts, popup, code):
+    with pytest.raises(SourceTimeout) as e:
+        await _asked(_ScriptedClient(*map(_Says, texts)), popup).fetch(_candidate(), tmp_path)
+    assert e.value.code == code
+    assert str(e.value) == "source bot did not send the file"            # the bot's words stay off the row
+    for said in [*texts, popup or ""]:
+        assert said in e.value.reply
+
+
+async def test_text_before_the_file_is_progress_not_an_answer(tmp_path: Path):
+    async def download(msg, file):
+        Path(file).write_bytes(b"audio")
+
+    client = _ScriptedClient(_Says("Daily limit reached soon"), FakeResponseMessage(), download=download)
+    assert (await _asked(client).fetch(_candidate(), tmp_path)).read_bytes() == b"audio"
+
+
+async def test_the_other_ways_a_fetch_ends_have_codes_of_their_own(tmp_path: Path):
+    async def hangs(msg, file):
+        await asyncio.sleep(10)
+
+    async def code_of(source):
+        with pytest.raises(SourceError) as e:
+            await source.fetch(_candidate(), tmp_path)
+        return type(e.value), e.value.code
+
+    big = FakeResponseMessage()
+    big.document = SimpleNamespace(mime_type="audio/flac", size=MAX_DOCUMENT_BYTES + 1)
+    assert await code_of(_asked(_ScriptedClient(FakeResponseMessage(), download=hangs))) == (SourceTimeout, "download_failed")
+    assert await code_of(_asked(_ScriptedClient(big))) == (SourceError, "too_large")
+    assert await code_of(_asked(_ScriptedClient(), click_error=DISCONNECTED)) == (SourceTimeout, "connection_lost")
+    assert await code_of(_asked(_ScriptedClient(), click_error=FloodWaitError(None, 300))) == (SourceTimeout, "rate_limited")
+    assert await code_of(_asked(_revoked_client(conversation_error=DISCONNECTED),
+                                click_error=DISCONNECTED)) == (SourceUnauthorized, "signed_out")
+    stale = _asked(_ScriptedClient(), click_error=MessageIdInvalidError(None))
+    assert await code_of(stale) == (SourceError, "other")
+    assert not stale._menus                                              # the next ask gets a fresh menu
+
+
+async def test_a_search_answered_in_words_has_a_code_too():
+    source = DeezerBotSource(_ScriptedClient(_Says('Hi "Bob"\nDaily limit reached')), "bot", deezer=None)
+    with pytest.raises(SourceNotFound) as e:
+        await source.search(Query(raw="a t"))
+    assert e.value.code == "rate_limited"
+    assert str(e.value) == "source bot replied without results: Hi 'Bob' Daily limit reached"
+    with pytest.raises(SourceTimeout) as e:
+        await DeezerBotSource(_ScriptedClient(), "bot", deezer=None).search(Query(raw="a t"))
+    assert e.value.code == "no_reply"

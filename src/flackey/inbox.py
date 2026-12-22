@@ -133,7 +133,7 @@ class Inbox:
             return None
         self.store.update_request(previous.id, state=RequestState.QUEUED, playlist_position=position,
                                   attempts=0, retry_after=None, error_message=None, flag_reason=None,
-                                  failed_stage=None, lossless_retry=1)
+                                  failed_stage=None, lossless_retry=1, bot_outcome=None, bot_asked_at=None)
         return previous.id
 
     @staticmethod
