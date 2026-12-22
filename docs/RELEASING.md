@@ -61,21 +61,30 @@ as what changed for them ("Added X for Y"), not the mechanism.
 GitHub cancels a job that waits 15 minutes for a hosted runner, and Apple
 Silicon runners are sometimes that scarce. The **`rerun-unacquired`** workflow
 re-runs such jobs; the ones that already passed keep their results and files.
-It runs when a `checks` run ends and about every 10 minutes (GitHub may delay
-a schedule), and `.github/scripts/release_ci.py` decides:
+It looks about every 10 minutes (GitHub may delay a schedule), and
+`.github/scripts/release_ci.py` decides:
 
 - Only a job that never got a runner is retried: cancelled, no steps, and
   GitHub's "was not acquired by Runner" message. If any job in the run failed,
   timed out or was cancelled some other way, nothing is retried.
-- A tag gets up to 40 attempts within 24 hours of the tag, `main` and pull
-  requests 15 within 6 hours. The first 8 follow each other directly; later
-  ones pause for at least 15 minutes. GitHub allows 50 re-runs per run.
+- A tag gets up to 10 attempts within 24 hours of the tag, `main` and pull
+  requests 3 within 6 hours. The pause after each attempt grows: 15 minutes,
+  30, an hour, then two hours each time.
 - While a release is under way, `main` and pull requests are not retried, so
   they don't compete with it. Runs that a newer commit replaced, and runs from
   forks, never are.
 
-To look right away, run `rerun-unacquired` by hand. To stop a release that is
-being retried, cancel its `checks` run while a job is queued, or delete the tag.
+GitHub emails you about every attempt that finds no runner ("Run failed"), and
+nothing in the repo can stop that; the growing pauses keep it to a few. The
+comment on the bump PR is the message that counts. To get no such emails at all,
+choose **On GitHub** instead of **Email** for Actions in your personal
+notification settings. That also ends the emails about real failures, in every
+repo: a release's still reaches you as the comment, but a failed `main`, PR,
+CodeQL or Pages run then shows only on GitHub.
+
+To retry at once, open the run and choose **Re-run failed jobs**. To stop a
+release that is being retried, delete the tag, or cancel its `checks` run while
+a job is queued.
 
 If the comment says the release **was not published**:
 

@@ -28,14 +28,14 @@ UNACQUIRED = "was not acquired by Runner"
 BOT = "github-actions[bot]"
 TAG = re.compile(r"v(\d{1,9})\.(\d{1,9})\.(\d{1,9})", re.ASCII)
 
-# How long, and how many attempts, a run gets: (hours since it started, attempts). GitHub refuses the 51st
-# re-run of a run; stopping at 40 leaves some for a person.
-RELEASE_BUDGET = (24, 40)
-OTHER_BUDGET = (6, 15)
-# Every attempt already waits 15 minutes in GitHub's queue, so the first ones follow each other directly;
-# later ones also leave a pause, which the schedule ends.
-FAST_ATTEMPTS = 8
-PAUSE = timedelta(minutes=15)
+# How long and how many attempts a run gets: (hours since it started, attempts). GitHub emails the owner
+# about every attempt that ends without a runner, re-runs by this script included, and a repo can't turn
+# that off. So: few attempts, further and further apart, not one after the other.
+RELEASE_BUDGET = (24, 10)
+OTHER_BUDGET = (6, 3)
+# Minutes to leave after the first attempt, the second and so on; the last one repeats. Each attempt also
+# waits 15 minutes in GitHub's own queue.
+PAUSES = (15, 30, 60, 120)
 # Most runs re-run by one call.
 MAX_RERUNS = 3
 # An annotation can appear a little after its job ends. Until then a job cancelled with no steps may still
@@ -118,8 +118,9 @@ def decide(run: dict, jobs: list[dict], annotations: dict[int, list[str]], *, re
     waiting = "no runner for: " + ", ".join(names["unacquired"])
     if run["run_attempt"] >= attempts or now - when(run["created_at"]) >= timedelta(hours=hours):
         return "exhausted", f"{waiting} (gave up after {run['run_attempt']} attempts)"
-    if run["run_attempt"] >= FAST_ATTEMPTS and now - ended < PAUSE:
-        return "wait", f"{waiting} (pausing before the next attempt)"
+    pause = PAUSES[min(run["run_attempt"], len(PAUSES)) - 1]
+    if now - ended < timedelta(minutes=pause):
+        return "wait", f"{waiting} (next attempt {pause} minutes after this one)"
     return "retry", waiting
 
 
@@ -337,10 +338,15 @@ def check_guard(gh: GitHub) -> None:
 def main(argv: list[str]) -> None:
     gh, now = GitHub(os.environ["GH_REPO"]), datetime.now(UTC)
     match argv:
-        case ["retry"]:
-            retry(gh, now)
-        case ["notify"]:
-            notify(gh, now)
+        case ["retry" | "notify" as command]:
+            try:
+                (retry if command == "retry" else notify)(gh, now)
+            except subprocess.CalledProcessError as exc:
+                # The schedule tries again in minutes, and a red run would email the owner every time GitHub's
+                # API has a bad spell. The same trouble at the end of a `checks` run does go red.
+                if os.environ.get("GITHUB_EVENT_NAME") != "schedule":
+                    raise
+                print(f"::warning::GitHub's API refused a call, the next run tries again: {exc}")
         case ["bump-failed", version_input]:
             bump_failed(gh, version_input)
         case ["guard"]:

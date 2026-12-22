@@ -56,7 +56,7 @@ RECORDED = json.loads((ROOT / "tests" / "fixtures" / "ci_runs.json").read_text(e
 @pytest.mark.parametrize("case", RECORDED, ids=lambda c: c["what"])
 def test_recorded_runs(case):
     ended = ci.when(case["run"]["updated_at"])
-    assert decide(case["run"], case["jobs"], now=ended + timedelta(minutes=20)) == case["expect"]
+    assert decide(case["run"], case["jobs"], now=ended + timedelta(hours=3)) == case["expect"]
 
 
 # --- one run ------------------------------------------------------------------------------------------
@@ -89,19 +89,36 @@ def test_a_run_with_no_jobs_is_never_passed():
     assert decide(run(conclusion="cancelled"), []) == "cancelled"
 
 
-def test_retries_follow_directly_then_pause_then_stop():
-    late = T0 + timedelta(hours=20)
-    jobs = [unacquired(ended=late)]
-    assert decide(run(run_attempt=ci.FAST_ATTEMPTS - 1), jobs, late) == "retry"
-    assert decide(run(run_attempt=ci.FAST_ATTEMPTS), jobs, late) == "wait"
-    assert decide(run(run_attempt=ci.FAST_ATTEMPTS), jobs, late + ci.PAUSE) == "retry"
-    assert decide(run(run_attempt=ci.RELEASE_BUDGET[1]), jobs, late + ci.PAUSE) == "exhausted"
-    assert decide(run(run_attempt=2), jobs, T0 + timedelta(hours=24)) == "exhausted"
-    assert decide(run(run_attempt=2), jobs, late, release=False) == "exhausted"
+@pytest.mark.parametrize("attempt, minutes", [(1, 15), (2, 30), (3, 60), (4, 120), (9, 120)])
+def test_attempts_are_further_and_further_apart(attempt, minutes):
+    late = T0 + timedelta(hours=10)
+    jobs, due = [unacquired(ended=late)], late + timedelta(minutes=minutes)
+    assert decide(run(run_attempt=attempt), jobs, due - timedelta(seconds=1)) == "wait"
+    assert decide(run(run_attempt=attempt), jobs, due) == "retry"
 
 
-def test_the_budget_stays_under_githubs_limit_of_50_reruns():
-    assert max(ci.RELEASE_BUDGET[1], ci.OTHER_BUDGET[1]) < 50
+def test_retries_stop():
+    late = T0 + timedelta(hours=5)
+    assert decide(run(run_attempt=10), [unacquired()], late) == "exhausted"
+    assert decide(run(run_attempt=2), [unacquired()], T0 + timedelta(hours=24)) == "exhausted"
+    assert decide(run(run_attempt=2), [unacquired()], late, release=False) == "retry"
+    assert decide(run(run_attempt=3), [unacquired()], late, release=False) == "exhausted"
+    assert decide(run(run_attempt=2), [unacquired()], T0 + timedelta(hours=6), release=False) == "exhausted"
+
+
+def test_a_starved_release_spans_most_of_a_day_in_ten_emails_at_most():
+    """Every attempt that finds no Mac is an email to the owner."""
+    now, attempt = T0, 1
+    while True:
+        now += timedelta(minutes=15)  # GitHub gives up on the queued job
+        a_run, jobs = run(run_attempt=attempt), [unacquired(ended=now)]
+        while (action := decide(a_run, jobs, now)) == "wait":
+            now += timedelta(minutes=10)
+        if action != "retry":
+            break
+        attempt += 1
+    assert action == "exhausted" and attempt <= 10
+    assert timedelta(hours=12) < now - T0 < timedelta(hours=24)
 
 
 @pytest.mark.parametrize("changes, expected", [
@@ -168,13 +185,14 @@ class Fake(ci.GitHub):
         raise AssertionError(path)
 
 
+DUE = T0 + timedelta(minutes=15)
 MAIN = {"id": 2, "head_branch": "main"}
 BUMP_PR = {"number": 322, "branch": "release/v0.8.7", "state": "closed", "head": {"sha": SHA}}
 
 
 def test_a_release_without_a_mac_is_rerun():
     gh = Fake([run()], {1: [job(id=5), unacquired(id=6)]})
-    ci.retry(gh, T0)
+    ci.retry(gh, DUE)
     assert gh.reruns == [1]
 
 
@@ -182,20 +200,20 @@ def test_a_release_goes_first():
     """While a tag is still waiting for a Mac, main and pull requests don't queue for the same ones."""
     runs, jobs = [run(status="in_progress", conclusion=None), run(**MAIN)], {2: [unacquired(id=6)]}
     gh = Fake(runs, jobs)
-    ci.retry(gh, T0)
+    ci.retry(gh, DUE)
     assert gh.reruns == []
     gh = Fake([run(conclusion="success"), runs[1]], jobs | {1: [job(id=5)]})
-    ci.retry(gh, T0)
+    ci.retry(gh, DUE)
     assert gh.reruns == [2]
 
 
 def test_only_the_newest_run_of_a_branch_is_rerun_and_only_at_its_tip():
     old, new = run(**MAIN), run(id=3, head_branch="main", run_number=11, status="queued", conclusion=None)
     gh = Fake([old, new], {2: [unacquired(id=6)]})
-    ci.retry(gh, T0)
+    ci.retry(gh, DUE)
     assert gh.reruns == []
     gh = Fake([old], {2: [unacquired(id=6)]}, main="b" * 40)
-    ci.retry(gh, T0)
+    ci.retry(gh, DUE)
     assert gh.reruns == []
 
 
@@ -203,14 +221,14 @@ def test_only_the_newest_run_of_a_branch_is_rerun_and_only_at_its_tip():
 def test_a_pull_request_is_rerun_while_it_is_open_and_unchanged(state, sha, reruns):
     pr = {"number": 9, "branch": "fix/x", "state": state, "head": {"sha": sha}}
     gh = Fake([run(id=4, event="pull_request", head_branch="fix/x")], {4: [unacquired(id=6)]}, pulls=[pr])
-    ci.retry(gh, T0)
+    ci.retry(gh, DUE)
     assert gh.reruns == reruns
 
 
 @pytest.mark.parametrize("tags", [{}, {"v0.8.7": "b" * 40}, {"v0.8.70": SHA}])
 def test_a_tag_that_was_moved_or_deleted_is_neither_rerun_nor_reported(tags):
     gh = Fake([run()], {1: [unacquired(id=6)]}, tags=tags, pulls=[BUMP_PR])
-    ci.retry(gh, T0)
+    ci.retry(gh, DUE)
     ci.notify(gh, T0 + timedelta(hours=30))
     assert gh.reruns == [] and gh.comments == []
 
@@ -219,18 +237,31 @@ def test_one_call_reruns_a_few_runs_at_most():
     runs = [run(id=i, event="pull_request", head_branch=f"b{i}") for i in range(10, 20)]
     pulls = [{"number": i, "branch": f"b{i}", "state": "open", "head": {"sha": SHA}} for i in range(10, 20)]
     gh = Fake(runs, {r["id"]: [unacquired(id=6)] for r in runs}, pulls=pulls)
-    ci.retry(gh, T0)
+    ci.retry(gh, DUE)
     assert len(gh.reruns) == ci.MAX_RERUNS
 
 
 def test_a_run_that_someone_else_reran_first_is_left_alone():
     gh = Fake([run()], {1: [unacquired(id=6)]})
     gh.fail_rerun = lambda live: gh.all_runs.update({1: live | {"run_attempt": 2, "status": "queued"}})
-    ci.retry(gh, T0)
+    ci.retry(gh, DUE)
     gh = Fake([run()], {1: [unacquired(id=6)]})
     gh.fail_rerun = lambda live: None
     with pytest.raises(subprocess.CalledProcessError):
-        ci.retry(gh, T0)
+        ci.retry(gh, DUE)
+
+
+def test_an_api_error_turns_only_an_unscheduled_run_red(monkeypatch, capsys):
+    def refuse(gh, now):
+        raise subprocess.CalledProcessError(1, "gh")
+    monkeypatch.setattr(ci, "retry", refuse)
+    monkeypatch.setenv("GH_REPO", REPO)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    ci.main(["retry"])
+    assert "::warning::" in capsys.readouterr().out
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_run")
+    with pytest.raises(subprocess.CalledProcessError):
+        ci.main(["retry"])
 
 
 def published(tag="v0.8.7", **changes) -> dict:
