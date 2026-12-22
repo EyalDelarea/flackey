@@ -4,7 +4,8 @@
 # other test jobs run alongside them and gate the release:
 #   - macOS (Flackey.pkg for Apple Silicon, Flackey-Intel.pkg for Intel Macs), on a push to main or a
 #     version tag, and on a pull request that touches what the build is made of (packaging/,
-#     pyproject.toml, uv.lock, this file);
+#     pyproject.toml, uv.lock, this file). A commit that only bumps the version, on top of one that passed
+#     on every Mac, skips the Mac jobs, pytest included: its tag, pushed right after, runs them all;
 #   - Windows (Flackey-Setup.exe), on every push *and* pull request -- nobody on the project has a
 #     Windows machine, so a PR's artifact, installed in a VM, is how a Windows change gets tried.
 # On a version tag both installers are published together as one GitHub Release: a release when the
@@ -29,19 +30,46 @@ concurrency:
 
 jobs:
   changes:
-    # Which parts of the tree a pull request touches, so the Mac installer is built on a PR only when
-    # its ingredients changed. Pull requests only: a push builds it unconditionally.
+    # What the Mac jobs need to know to stay off scarce Mac runners. Never on a tag: a release runs every
+    # job and does not look at these answers. If this job fails, they are empty, and a push builds.
+    #   mac_installer: a pull request touches what the Mac installer is made of (a push to main builds it
+    #     unconditionally).
+    #   skip_mac: the change is provably nothing but a version bump, and every Mac job already passed on
+    #     the commit below it. Used on the bump's pull request and on main. Any doubt, or a Mac job there
+    #     that failed, never got a runner or is still going, means the Mac jobs run here.
     name: changed paths
-    if: github.event_name == 'pull_request'
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
       mac_installer: ${{ steps.filter.outputs.mac_installer }}
+      skip_mac: ${{ steps.bump.outputs.skip_mac }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          # The commit and its parent: on a pull request, the merge commit and the base it merges into.
+          fetch-depth: 2
+      - name: Only a version bump, on code that passed on the Macs?
+        id: bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+        run: |
+          skip_mac="$(python3 -I .github/scripts/bump_only.py "$BASE" HEAD)"
+          echo "only a version bump: $skip_mac"
+          if [[ "$skip_mac" == true ]]; then
+            skip_mac="$(python3 -I .github/scripts/release_ci.py mac-passed "$(git rev-parse HEAD^1)")"
+          fi
+          echo "skip_mac=$skip_mac" | tee -a "$GITHUB_OUTPUT"
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
+        if: github.event_name == 'pull_request'
         with:
           filters: |
             mac_installer:
@@ -157,6 +185,8 @@ jobs:
     name: pytest (macOS)
     # The primary platform, and the only runner that can compile and exercise the update helper
     # (tests/test_update_helper.py). Runs alongside the other test jobs, off the critical path.
+    needs: [changes]
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || needs.changes.outputs.skip_mac != 'true') }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -219,11 +249,12 @@ jobs:
   mac:
     name: Flackey installer (Apple Silicon)
     needs: [changes, python, web]
-    # `changes` is skipped on a push, so the default "every need succeeded" rule would skip this too;
+    # `changes` is skipped on a tag, so the default "every need succeeded" rule would skip this too;
     # the expression restates it for the jobs that do gate the build.
     if: >-
       !cancelled() && needs.python.result == 'success' && needs.web.result == 'success' &&
-      (github.event_name == 'push' || needs.changes.outputs.mac_installer == 'true')
+      (github.ref_type == 'tag' || (needs.changes.outputs.skip_mac != 'true' &&
+      (github.event_name == 'push' || needs.changes.outputs.mac_installer == 'true')))
     runs-on: macos-15
     outputs:
       # Checked by the release job before it signs: the bytes it signs are the bytes built here, not
@@ -310,7 +341,8 @@ jobs:
     needs: [changes, python, web]
     if: >-
       !cancelled() && needs.python.result == 'success' && needs.web.result == 'success' &&
-      (github.event_name == 'push' || needs.changes.outputs.mac_installer == 'true')
+      (github.ref_type == 'tag' || (needs.changes.outputs.skip_mac != 'true' &&
+      (github.event_name == 'push' || needs.changes.outputs.mac_installer == 'true')))
     runs-on: macos-15-intel
     outputs:
       pkg_sha256: ${{ steps.digests.outputs.pkg }}
@@ -650,7 +682,7 @@ jobs:
     # The test jobs no installer waits on, too: python-mac is the one that proves the update helper
     # still refuses what it should.
     needs: [mac, mac-intel, windows, python-audio, python-mac, python-windows]
-    # `mac` needs `changes`, which is skipped on a push; a skipped job anywhere upstream makes the
+    # `mac` needs `changes`, which is skipped on a tag; a skipped job anywhere upstream makes the
     # default rule skip this one too, so the expression restates "every need succeeded".
     if: >-
       !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
@@ -686,6 +718,15 @@ jobs:
             echo "::notice title=Pre-release::$GITHUB_SHA is not on main; publishing $GITHUB_REF_NAME as a pre-release."
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: This tag may be published
+        # Jobs can be re-run hours later (rerun-unacquired.yml), so look before signing anything: refused if
+        # the release is already out or the tag has moved to another commit. A draft left by an attempt
+        # that died while uploading is removed. Publish asks again.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PRERELEASE: ${{ steps.channel.outputs.prerelease }}
+        run: python3 -I .github/scripts/release_ci.py guard
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.9"
@@ -768,6 +809,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ steps.channel.outputs.prerelease }}
+          GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
@@ -788,7 +830,11 @@ jobs:
           # One checksum file for every published file, the update archive included.
           (cd dist && sha256sum "${assets[@]#dist/}" > SHA256SUMS)
           assets+=(dist/SHA256SUMS)
+          # Asked again at the last moment: since the check above, the tag may have moved, or a newer version
+          # come out, which this one must not replace as the site's download.
+          GITHUB_OUTPUT="$RUNNER_TEMP/guard" python3 -I .github/scripts/release_ci.py guard
           channel=()
-          [[ "$PRERELEASE" == "true" ]] && channel=(--prerelease --latest=false)
+          grep -qx 'latest=true' "$RUNNER_TEMP/guard" || channel+=(--latest=false)
+          [[ "$PRERELEASE" == "true" ]] && channel+=(--prerelease)
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" "${channel[@]}" \
             --verify-tag --title "Flackey ${GITHUB_REF_NAME#v}" --generate-notes

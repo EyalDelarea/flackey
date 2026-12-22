@@ -7,7 +7,7 @@ on:
         description: "Version to release, for example 0.1.4 or v0.1.4"
         required: true
 
-# Read-only on purpose: every write (pushing the bump branch and the tag, opening and auto-merging the
+# Read-only on purpose (the `notify` job's comment aside): every write (pushing the bump branch and the tag, opening and auto-merging the
 # PR) goes through RELEASE_PAT, never GITHUB_TOKEN: pushes and PRs made with GITHUB_TOKEN don't trigger
 # other workflows, so the checks + build this release depends on would never run and the auto-merge
 # would wait forever. The PAT is handed only to the two steps that write, and only for their own git
@@ -151,3 +151,27 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag "$tag"
           git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $auth" push origin "$tag"
+
+  notify:
+    name: report a release that stopped before its tag
+    needs: release
+    if: failure() || cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Its own token, so the comment comes from github-actions[bot] and notifies the owner. The PAT is the
+    # owner's, and GitHub does not notify people of their own comments.
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: main
+          sparse-checkout: .github/scripts
+      - name: Comment on the version bump's pull request, or on the last one merged
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: python3 -I .github/scripts/release_ci.py bump-failed "$VERSION"
