@@ -5,9 +5,11 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 
-from ..models import LosslessAttempt, Request, RequestState, miss_reason
+from ..models import BOT_REPLY_MARK, BotOutcome, LosslessAttempt, Request, RequestState, miss_reason
+from ..source import SourceError, SourceTimeout
 from . import usage
 from .policy import (
+    BOT_ASK_AGAIN_S,
     LONG_RETRY_EVERY_S,
     LONG_RETRY_OUTCOMES,
     LONG_RETRY_TIMES,
@@ -46,16 +48,60 @@ class RecoveryMixin:
             await self.notifier.send(f"Gave up after {attempts} attempts: {req.raw_text}\n{reason}")
 
 
-    async def _retry_after_telegram(self, req: Request, reason: str) -> None:
+    def _bot_gave_no_file(self, req: Request, e: SourceError, *, answered: bool = False) -> None:
+        """Every ask of the bot that ends without a file comes through here: the code goes on the row
+        (`Request.bot_outcome`), and the bot's own words go to the log on this machine and nowhere else.
+        The time goes with it, for `_bot_resting`, unless the bot `answered` that it has no such track (every
+        look of the long wait may ask that again) or was never reached."""
+        reply = " ".join(e.reply.split())
+        log.info("req#%d: the Deezer bot gave no file (%s): %s%s", req.id, e.code.value, e,
+                 f"; {BOT_REPLY_MARK}{reply}" if reply else "")
+        fields = {"bot_outcome": e.code.value}
+        if not answered and e.code not in (BotOutcome.CONNECTION_LOST, BotOutcome.SIGNED_OUT):
+            fields["bot_asked_at"] = datetime.now(UTC).isoformat(timespec="seconds")
+        self.store.update_request(req.id, **fields)
+
+    async def _after_failed_fetch(self, req: Request, e: SourceError) -> None:
+        """The bot was asked for the file and sent none. A track Soulseek may still turn up keeps its long
+        wait, as it would had the bot said it does not have it; any other gives up as before."""
+        reason, why = f"source error: {e}", self._soulseek_may_change(req)
+        if why and e.code != BotOutcome.CONNECTION_LOST and req.attempts >= MAX_ATTEMPTS:
+            await self._wait_for_soulseek(req, why, req.attempts + 1)      # one ask per look, no quick repeats
+        elif isinstance(e, SourceTimeout):
+            await self._retry_after_telegram(req, reason, long_after=why)
+        else:
+            await self._retry_or_fail(req, reason, long_after=why)
+
+    def _soulseek_may_change(self, req: Request) -> str | None:
+        """Why Soulseek had no copy, when that is worth the long wait (LONG_RETRY_OUTCOMES); else None."""
+        if not (self.providers and self.settings.lossless_enabled):
+            return None
+        _, outcome = self._lossless_outcome(req.id)
+        return self._miss_reason(req.id, outcome) if outcome in LONG_RETRY_OUTCOMES else None
+
+    def _bot_resting(self, req: Request) -> bool:
+        """During the long Soulseek wait, the bot was asked less than BOT_ASK_AGAIN_S ago and gave nothing.
+        Only while Soulseek may still change its answer: once it cannot, this pass is the track's last, and
+        the bot's copy is all that is left to ask for."""
+        if req.attempts < MAX_ATTEMPTS or not req.bot_asked_at or not self._soulseek_may_change(req):
+            return False
+        return datetime.now(UTC) - datetime.fromisoformat(req.bot_asked_at) < timedelta(seconds=BOT_ASK_AGAIN_S)
+
+
+    async def _retry_after_telegram(self, req: Request, reason: str, *, long_after: str | None = None) -> None:
         """A Telegram connection drop or a bot that did not answer in time (`SourceTimeout`): wait and ask
         again on TELEGRAM_RETRY_WAITS_S without spending one of the request's attempts -- the request did
-        nothing wrong. Once those waits are spent, with no file from the bot in between, `_retry_or_fail`
-        as before.
+        nothing wrong. Once those waits are spent, with no file from the bot in between, the long wait for
+        Soulseek when `long_after` names why its answer may change, else `_retry_or_fail`.
 
         No notifier message per wait: the notifier is what tells the owner a track gave up, and four
         messages an hour about a hiccup the app is already handling would be noise. The row shows the wait
         and the reason meanwhile."""
         misses = self._telegram_misses.get(req.id, 0)
+        if misses >= len(TELEGRAM_RETRY_WAITS_S) and long_after:
+            # Without the quick ladder: the bot has just been asked five times in an hour
+            await self._wait_for_soulseek(req, long_after, max(req.attempts + 1, MAX_ATTEMPTS))
+            return
         if misses >= len(TELEGRAM_RETRY_WAITS_S):
             await self._retry_or_fail(req, reason)
             if self.store.get_request(req.id).state == RequestState.ERROR:
@@ -86,7 +132,7 @@ class RecoveryMixin:
         budget survives a restart: it lives on the row, not in memory."""
         hours = LONG_RETRY_EVERY_S // 3600
         # Each look is hours after the last, so a Telegram drop on it is a new drop: it gets the whole hour
-        # of waits. Carried over, the fifth drop across three days would end the request in ERROR.
+        # of waits. (A bot that is there and silent gets one ask per look instead: `_after_failed_fetch`.)
         self._telegram_misses.pop(req.id, None)
         if attempts >= MAX_ATTEMPTS + LONG_RETRY_TIMES:
             reason = (f"{why}; looked {LONG_RETRY_TIMES} times over {LONG_RETRY_TIMES * hours} h. "

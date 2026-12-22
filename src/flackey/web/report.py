@@ -41,6 +41,7 @@ from .. import __version__
 from .. import telemetry as usage
 from ..config import Settings, platform_name
 from ..logsetup import BACKUPS, LOG_FILE
+from ..models import BOT_NO_RESULTS_MARK, BOT_REPLY_MARK
 from ..slskd_config import read_api_key, read_password, read_username, read_web_credentials
 from ..store import Store
 from ..tools import missing_helpers
@@ -164,6 +165,16 @@ _SESSION = re.compile(r"(?i)(?<![\w-])(session(?:[_-]?id)?|sid)(\s*=\s*)([^\s&;,
 _NAMED_SESSION = re.compile(r"(?i)(?<![\w-])([\w-]+_session(?:[_-]?id)?(?:_\d+)?)(\s*=\s*)"
                             r"(?![^\s&;,\"']*(?:[/\\]|\.session\b))([^\s&;,\"']+)")
 
+# The Telegram bot's own words, which may greet the owner by name: to the end of the line in the log. The start
+# of them is also in the message of a search it answered with text, there followed by the closing of our own
+# sentence, or by the quote that ends a JSON line. Logs from before 0.8.6 hold up to 80 characters of it with the
+# bot's own line breaks, so there it runs to the next line that starts with a date.
+_BOT_REPLY = re.compile(re.escape(BOT_REPLY_MARK) + r"[^\n]+")
+_BOT_NO_RESULTS = re.compile(re.escape(BOT_NO_RESULTS_MARK) +
+                             r"(?:(?:(?!\n\d{4}-\d\d-\d\d )[\s\S]){1,90}(?=\n\d{4}-\d\d-\d\d )|"
+                             r"[^\n]+?(?=\)?; no artist and title|; bot reply: |\",?(?:\n|$)|\n|$))")
+BOT_WORDS_OUT = "[not included]"
+
 
 def _spellings(secret: str) -> set[str]:
     """`secret` as itself and as it would read inside a URL or a JSON string."""
@@ -226,6 +237,8 @@ class Redactor:
     def __call__(self, text: str) -> str:
         # The home folder before the known values: a Soulseek name that equals the macOS user name would
         # otherwise turn `/Users/eyal/Music` into `/Users/<redacted>/Music` instead of the tidier `~/Music`.
+        text = _BOT_NO_RESULTS.sub(BOT_NO_RESULTS_MARK + BOT_WORDS_OUT, text)
+        text = _BOT_REPLY.sub(BOT_REPLY_MARK + BOT_WORDS_OUT, text)
         text = self._home_pattern.sub("~", text)
         text = _OTHER_HOME.sub("/Users/<user>", text)
         text = _OTHER_LINUX_HOME.sub("/home/<user>", text)

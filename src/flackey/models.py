@@ -254,6 +254,27 @@ class Track:
     tag_date: str | None = None
 
 
+class BotOutcome(StrEnum):
+    """How asking the Telegram bot ended when it gave no file. A closed set of codes, never the bot's words.
+    Carried by `SourceError.code`; `Request.bot_outcome` holds the last one."""
+    NO_REPLY = "no_reply"                    # silence until the timeout
+    TEXT_ONLY = "text_only"                  # it wrote something this app does not recognise, and sent no file
+    RATE_LIMITED = "rate_limited"            # it (or Telegram) said to slow down, or that a quota is spent
+    NOT_FOUND = "not_found"                  # it said it does not have the track, or offered nothing
+    CONNECTION_LOST = "connection_lost"      # Telegram dropped: says nothing about the bot
+    SIGNED_OUT = "signed_out"                # the Telegram session is gone
+    DOWNLOAD_FAILED = "download_failed"      # it sent the file, and the download stalled
+    TOO_LARGE = "too_large"                  # it sent a file too big to be one track
+    OTHER = "other"
+
+
+# What every bot reply in the log follows, to the end of its line. `web.report.Redactor` cuts from here, so the
+# bot's words never leave in a bug report; a new place that logs them has to use it.
+BOT_REPLY_MARK = "bot reply: "
+# The same for a search answered with text and no results, whose first words are part of the row's message.
+BOT_NO_RESULTS_MARK = "source bot replied without results: "
+
+
 @dataclass
 class Request:
     id: int
@@ -292,6 +313,12 @@ class Request:
     # and `chosen_candidate_id` is written by the auto-pick as well. Without this the progress ladder cannot
     # tell a track that waited on a person from one that never did.
     reviewed: int = 0
+    # How the last ask of the Telegram bot ended when it gave no file (a `BotOutcome` value). None when the bot
+    # was not asked, or sent the file. Still set when the request ends, whatever state it ends in.
+    bot_outcome: str | None = None
+    # When the bot last failed to answer or to give a file (ISO), which is what spaces the asks during the
+    # long Soulseek wait (`BOT_ASK_AGAIN_S`). Not set by a lost connection: the bot was not really asked.
+    bot_asked_at: str | None = None
 
     def query(self) -> Query:
         return Query(

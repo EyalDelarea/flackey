@@ -7,11 +7,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from telethon import TelegramClient, events
-from telethon.errors import UnauthorizedError
+from telethon.errors import FloodError, RPCError, UnauthorizedError
 from telethon.tl.custom import Message
 
 from ..deezer import DeezerApi, DeezerError
-from ..models import Candidate, Query
+from ..models import BOT_NO_RESULTS_MARK, BotOutcome, Candidate, Query
 from ..telegram import probe_authorized
 from .base import SourceError, SourceNotFound, SourceTimeout, SourceUnauthorized
 
@@ -28,6 +28,18 @@ EXT_FROM_NAME = {"mp3", "flac", "wav", "aiff", "aif", "m4a"}
 # A ten-minute 24-bit/96 kHz FLAC is ~200 MB; nothing the bot sends for one track comes near this. The
 # size is declared before any byte moves, so a bigger document is refused rather than downloaded.
 MAX_DOCUMENT_BYTES = 1024 * 1024 * 1024
+
+MAX_REPLY_CHARS = 500     # of the bot's words kept for the log
+# Phrases, not single words: the bot's text can carry a track's title, and "No Limit" is a song. Nobody has
+# captured these replies yet, so the code is a label for diagnosis and never decides a retry.
+_RATE_LIMITED = re.compile(r"\b(?:daily|hourly|weekly|monthly|download|request|rate|free)s?\s+(?:limit|quota)|"
+                           r"\b(?:limit|quota)\b[^.!\n]{0,20}\b(?:reached|exceeded|used up)\b|"
+                           r"\b(?:reached|exceeded|over)\s+(?:your|the)\b[^.!\n]{0,20}\b(?:limit|quota)\b|"
+                           r"\btoo many (?:requests|downloads|messages)\b|\bflood (?:wait|control)\b|"
+                           r"\btry again (?:later|tomorrow|in \d)|\b(?:please )?wait \d+ ?(?:s|m|h)", re.IGNORECASE)
+_NOT_FOUND = re.compile(r"\b(?:track|song|file|nothing|result|results|music)\s+(?:was |were )?(?:not )?found\b|"
+                        r"\bno (?:results|matches|tracks)\b|\b(?:could ?n[o']t|cannot|can't|could not) find\b|"
+                        r"\b(?:not|no longer) available\b|\bunavailable\b", re.IGNORECASE)
 
 
 @dataclass
@@ -73,6 +85,31 @@ def document_ext(msg: Message) -> str:
         named = msg.file.name.rsplit(".", 1)[1].lower()
         ext = named if named in EXT_FROM_NAME else None
     return ext or "bin"
+
+
+def classify_replies(replies: list[str]) -> BotOutcome:
+    """What the bot's messages amount to, when none of them was the file."""
+    if not replies:
+        return BotOutcome.NO_REPLY
+    text = "\n".join(replies)
+    if not text.strip():
+        return BotOutcome.OTHER             # a picture or a sticker: an answer, but not in words
+    if _RATE_LIMITED.search(text):
+        return BotOutcome.RATE_LIMITED
+    return BotOutcome.NOT_FOUND if _NOT_FOUND.search(text) else BotOutcome.TEXT_ONLY
+
+
+def _reply_text(replies: list[str]) -> str:
+    """The last of the bot's words (the newest say why it stopped), on one line."""
+    return " | ".join(" ".join(r.split()) for r in replies if r.strip())[-MAX_REPLY_CHARS:]
+
+
+def _refused(e: RPCError, waited_for: str) -> SourceError:
+    """Telegram answered the call with an error. Being told to slow down is worth waiting out; anything
+    else (a menu that is gone, a bot that is blocked) is not about time."""
+    if isinstance(e, FloodError):
+        return SourceTimeout(waited_for, code=BotOutcome.RATE_LIMITED)
+    return SourceError(f"Telegram refused the request ({e.__class__.__name__})")
 
 
 def _buttons(msg: Message) -> list[list[ButtonInfo]]:
@@ -124,7 +161,7 @@ class DeezerBotSource:
         `ConnectionError` as the cause."""
         if await probe_authorized(self.client) is False:
             return SourceUnauthorized(f"Telegram session rejected ({e})")
-        return SourceTimeout(f"lost the connection to Telegram ({e})")
+        return SourceTimeout(f"lost the connection to Telegram ({e})", code=BotOutcome.CONNECTION_LOST)
 
     async def _enrich(self, c: Candidate) -> Candidate:
         try:
@@ -164,7 +201,10 @@ class DeezerBotSource:
                     try:
                         msg = await asyncio.wait_for(conv.get_response(), timeout=NO_RESULT_GRACE_S)
                     except TimeoutError:
-                        raise SourceNotFound(f"source bot replied without results: {(msg.text or '')[:80]}") from None
+                        # On one line and without double quotes, so `Redactor` can tell where it ends
+                        said = " ".join((msg.text or "").replace('"', "'").replace("\\", "/").split())
+                        raise SourceNotFound(f"{BOT_NO_RESULTS_MARK}{said[:80]}", reply=said[:MAX_REPLY_CHARS],
+                                             code=classify_replies([said])) from None
                 menu = parse_result_menu(_buttons(msg))
                 if not menu.deezer_enabled and menu.deezer_toggle is not None:
                     # Register the edit listener *before* clicking (the edit can arrive first), then click by
@@ -180,9 +220,11 @@ class DeezerBotSource:
         except ConnectionError as e:
             raise await self._lost_connection(e) from e
         except TimeoutError as e:
-            raise SourceTimeout("source bot did not answer the search") from e
+            raise SourceTimeout("source bot did not answer the search", code=BotOutcome.NO_REPLY) from e
+        except RPCError as e:
+            raise _refused(e, "source bot did not answer the search") from e
         if not menu.candidates:
-            raise SourceNotFound("no Deezer results")
+            raise SourceNotFound("no Deezer results", code=BotOutcome.NOT_FOUND)
         cands = menu.candidates[:MAX_CANDIDATES]
         for c in cands:
             self._menus[c.source_ref] = msg
@@ -200,16 +242,26 @@ class DeezerBotSource:
             await self._search_held(Query(raw=f"{cand.artist} {cand.title}"))
             menu_msg = self._menus.get(cand.source_ref)
             if menu_msg is None:
-                raise SourceNotFound("candidate no longer offered by the source bot")
+                raise SourceNotFound("candidate no longer offered by the source bot", code=BotOutcome.NOT_FOUND)
         async with self.client.conversation(self.bot_username, timeout=self.fetch_timeout) as conv:
-            await menu_msg.click(data=cand.source_ref.encode())  # track buttons have unique data
+            replies: list[str] = []
+            answer = await menu_msg.click(data=cand.source_ref.encode())  # track buttons have unique data
+            popup = getattr(answer, "message", None)       # a bot can answer a button with a popup alone
+            if isinstance(popup, str) and popup.strip():
+                replies.append(popup)
             while True:
                 # This conversation sent nothing itself, so anchor on the menu message: a bare
                 # get_response() raises "No message was sent previously". Repeated calls with the same
                 # anchor advance through the bot's replies (progress text, then the audio document).
-                msg: Message = await conv.get_response(menu_msg)
+                # Text is never the end of it, whatever it says: progress messages come before the file.
+                try:
+                    msg: Message = await conv.get_response(menu_msg)
+                except TimeoutError as e:
+                    raise SourceTimeout("source bot did not send the file", code=classify_replies(replies),
+                                        reply=_reply_text(replies)) from e
                 if msg.document is not None:
                     return msg
+                replies.append(getattr(msg, "text", None) or "")
 
     async def fetch(self, cand: Candidate, dest_dir: Path) -> Path:
         dest_dir.mkdir(parents=True, exist_ok=True)
@@ -221,7 +273,7 @@ class DeezerBotSource:
             # every track's file behind every other track's for no reason at all.
             size = getattr(msg.document, "size", None)
             if size is not None and size > MAX_DOCUMENT_BYTES:
-                raise SourceError(f"the bot's file is too large for one track ({size} bytes)")
+                raise SourceError(f"the bot's file is too large for one track ({size} bytes)", code=BotOutcome.TOO_LARGE)
             dest = dest_dir / f"{cand.deezer_id}.{document_ext(msg)}"
             # Outside the conversation (the file transfer is not a conversation message), so it needs
             # its own timeout and must stay under the same except clauses: a session expiring mid-download
@@ -236,5 +288,9 @@ class DeezerBotSource:
             # session.
             raise await self._lost_connection(e) from e
         except TimeoutError as e:
-            raise SourceTimeout("source bot did not send the file") from e
+            # The bot did send it (its silence is caught in `_ask_for_file`); the download stalled
+            raise SourceTimeout("source bot did not send the file", code=BotOutcome.DOWNLOAD_FAILED) from e
+        except RPCError as e:
+            self._menus.pop(cand.source_ref, None)      # the button may be what it refused: next time, a new menu
+            raise _refused(e, "source bot did not send the file") from e
         return dest

@@ -545,7 +545,8 @@ class Worker(PipelineMixin, RecoveryMixin, FilingMixin, LosslessMixin, AcousticM
         the quick ladder and fail again inside three minutes."""
         self._telegram_misses.pop(req.id, None)
         self._set_state(req, RequestState.QUEUED, attempts=0, retry_after=None,
-                        error_message=None, flag_reason=None, failed_stage=None, lossless_retry=1)
+                        error_message=None, flag_reason=None, failed_stage=None, lossless_retry=1,
+                        bot_outcome=None, bot_asked_at=None)
 
 
     async def process(self, request_id: int) -> Request | None:

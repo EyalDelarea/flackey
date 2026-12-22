@@ -23,6 +23,7 @@ from flackey.fingerprint import AcousticReference, FingerprintError, Fingerprint
 from flackey.lossless import LosslessFile
 from flackey.models import (
     NO_EDGE_HZ,
+    BotOutcome,
     Candidate,
     CatalogTrack,
     Query,
@@ -3615,3 +3616,196 @@ async def test_a_peers_name_cannot_forge_a_worker_log_line(lenv, caplog):
         assert (await w.process(store.add_request(TEXT, RequestKind.TEXT))).state == RequestState.DONE
     named = [r.getMessage() for r in caplog.records if "forged" in r.getMessage()]
     assert named and not any("\n" in m for m in named)
+
+
+# ---- the bot answers the search and then sends no file ------------------------------------------------------
+
+
+def _silent_bot(**kw):
+    return FakeSource([good_cand()], fetch_error=SourceTimeout("source bot did not send the file", **kw))
+
+
+def _hours_pass(store, rid, hours=6):
+    """Moves the row's own clock back, as if `hours` had gone by since it was written."""
+    r = store.get_request(rid)
+    asked = r.bot_asked_at and (datetime.fromisoformat(r.bot_asked_at) - timedelta(hours=hours)).isoformat()
+    store.update_request(rid, retry_after=None, bot_asked_at=asked)
+
+
+async def _until_the_long_wait(w, store, rid):
+    for _ in range(12):
+        r = await w.process(rid)
+        assert r.state == RequestState.QUEUED, r.error_message
+        if r.flag_reason.startswith("waiting for Soulseek"):
+            return r
+        store.update_request(rid, retry_after=None)
+    raise AssertionError("never reached the long wait")
+
+
+@pytest.mark.parametrize("miss,why", [
+    ("no_pick", "nothing on Soulseek matched this track closely enough"),
+    ("transfer_failed", "the people who had it would not send it"),
+])
+async def test_a_silent_bot_does_not_cost_the_track_its_long_soulseek_wait(lenv, miss, why):
+    """Weekly report 2026-12-22, finding 3: 7 of 7 tracks Soulseek missed were given up within hours because the
+    bot then never sent the file. A bot that says "not found" leaves the 3 days in place; so must this."""
+    _, store, notifier, provider, _, _ = lenv
+    provider.files = [lf("a", extension="mp3")] if miss == "no_pick" else [lf("a")]
+    provider.download_error = None if miss == "no_pick" else LosslessError("refused", "transfer_failed")
+    source = _silent_bot()
+    w = make(lenv, source=source)
+    rid = store.add_request(TEXT, RequestKind.TEXT)
+    r = await _until_the_long_wait(w, store, rid)
+    assert store.lossless_outcome(rid)[1] == miss
+    assert r.attempts == MAX_ATTEMPTS and r.lossless_retry == 1 and why in r.flag_reason
+    assert "12 more looks, one every 6 h" in r.flag_reason
+    assert len(source.fetched) == 5                       # the hour of Telegram waits, and no quick ladder on top
+    assert sum(m[0].startswith("Waiting for Soulseek") for m in notifier.sent) == 1
+
+
+async def test_the_bot_is_asked_once_a_day_during_the_long_wait_and_soulseek_on_every_look(lenv):
+    _, store, _, provider, _, _ = lenv
+    provider.files = [lf("a", extension="mp3")]
+    source = _silent_bot()
+    rid = store.add_request(TEXT, RequestKind.TEXT)
+    await _until_the_long_wait(make(lenv, source=source), store, rid)
+    asked, searched, looks = len(source.fetched), len(provider.searches), []
+    for look in range(1, worker_mod.LONG_RETRY_TIMES + 1):
+        _hours_pass(store, rid)
+        before = len(source.fetched)
+        r = await make(lenv, source=source).process(rid)     # a new worker each time: a restart changes nothing
+        if len(source.fetched) > before:
+            looks.append(look)
+        assert (r.state == RequestState.ERROR) == (look == worker_mod.LONG_RETRY_TIMES)
+    assert looks == [4, 8, 12] and len(source.fetched) == asked + 3
+    assert len(provider.searches) >= searched + worker_mod.LONG_RETRY_TIMES
+    assert "looked 12 times over 72 h" in r.error_message
+
+
+async def test_try_again_asks_the_bot_at_once(lenv):
+    _, store, _, provider, _, _ = lenv
+    provider.files = []
+    source = _silent_bot()
+    w = make(lenv, source=source)
+    rid = store.add_request(TEXT, RequestKind.TEXT)
+    await _until_the_long_wait(w, store, rid)
+    store.update_request(rid, state=RequestState.ERROR)
+    await w.retry(rid)
+    asked = len(source.fetched)
+    r = await w.process(rid)
+    assert len(source.fetched) == asked + 1 and r.attempts == 0
+
+
+async def test_a_look_that_settles_soulseeks_answer_asks_the_bot_even_while_it_rests(lenv):
+    """Every copy failed the lossless check: Soulseek is not worth another look, so this pass is the last one
+    and the bot's copy is the only thing left to try."""
+    _, store, _, provider, _, _ = lenv
+    provider.files = []
+    source = _silent_bot()
+    w = make(lenv, source=source)
+    rid = store.add_request(TEXT, RequestKind.TEXT)
+    await _until_the_long_wait(w, store, rid)
+    _hours_pass(store, rid)
+    provider.files, provider.download_error = [lf("a")], LosslessError("not lossless", "verify_failed")
+    source.fetch_error, asked = None, len(source.fetched)
+    r = await w.process(rid)
+    assert len(source.fetched) == asked + 1 and r.state == RequestState.DONE
+    assert r.bot_outcome is None and r.bot_asked_at is None
+
+
+async def test_a_lost_connection_is_not_an_ask_and_keeps_its_quick_retries(lenv):
+    _, store, _, provider, _, _ = lenv
+    provider.files = []
+    source = _silent_bot(code=BotOutcome.CONNECTION_LOST)
+    w = make(lenv, source=source)
+    rid = store.add_request(TEXT, RequestKind.TEXT)
+    r = await _until_the_long_wait(w, store, rid)
+    assert r.bot_asked_at is None and r.bot_outcome == "connection_lost"
+    _hours_pass(store, rid)
+    asked = len(source.fetched)
+    r = await w.process(rid)
+    assert len(source.fetched) == asked + 1 and "Telegram trouble" in r.flag_reason
+
+
+async def test_a_bot_that_does_not_answer_the_search_does_not_end_the_long_wait(lenv):
+    """A request on its own words, already waiting for Soulseek: the look is spent on Soulseek either way."""
+    _, store, _, provider, _, _ = lenv
+    provider.files = []
+    source = FakeSource(error=SourceTimeout("source bot did not answer the search", code=BotOutcome.NO_REPLY))
+    w = make(lenv, source=source)
+    rid = store.add_request(TEXT_AT, RequestKind.TEXT)
+    aid = store.add_attempt(rid, "soulseek", TEXT_AT)
+    store.update_attempt(aid, outcome="no_pick")
+    store.update_request(rid, attempts=MAX_ATTEMPTS, lossless_retry=1)
+    for look in range(1, 6):
+        r = await w.process(rid)
+        assert r.state == RequestState.QUEUED and r.attempts == MAX_ATTEMPTS + look
+        assert len(provider.searches) >= look and r.flag_reason.startswith("waiting for Soulseek")
+        _hours_pass(store, rid)
+    assert source.searches == 2                                # looks 1 and 5
+
+
+async def test_without_soulseek_a_silent_bot_still_gives_up(lenv):
+    _, store, _, _, _, _ = lenv
+    w = make(lenv, source=_silent_bot(), providers=[])
+    rid = store.add_request(TEXT, RequestKind.TEXT)
+    for _ in range(4 + MAX_ATTEMPTS):
+        r = await w.process(rid)
+    assert r.state == RequestState.ERROR and "source bot did not send the file" in r.error_message
+
+
+async def test_a_track_stopped_during_the_long_wait_or_while_the_bot_is_asked_stays_stopped(lenv):
+    _, store, _, provider, _, _ = lenv
+    provider.files = []
+    source = _silent_bot()
+    w = make(lenv, source=source)
+    rid = store.add_request(TEXT, RequestKind.TEXT)
+    await _until_the_long_wait(w, store, rid)
+    await w.cancel(rid)
+    _hours_pass(store, rid, 48)
+    w._start_due()
+    assert not w._tasks and store.get_request(rid).state == RequestState.CANCELLED
+
+    asking = asyncio.Event()
+
+    async def fetch(cand, dest):
+        asking.set()
+        await asyncio.sleep(60)
+
+    source.fetch = fetch
+    rid = store.add_request(TEXT, RequestKind.TEXT)
+    w._start_due()
+    task = w._tasks[rid]
+    await asyncio.wait_for(asking.wait(), 10)
+    await w.cancel(rid)
+    await asyncio.wait({task}, timeout=10)
+    assert store.get_request(rid).state == RequestState.CANCELLED
+
+
+async def test_a_track_filed_meanwhile_is_not_downloaded_again_by_the_long_wait(lenv):
+    _, store, _, provider, _, _ = lenv
+    provider.files = []
+    source = _silent_bot()
+    w = make(lenv, source=source)
+    waiting = store.add_request(TEXT, RequestKind.TEXT)
+    await _until_the_long_wait(w, store, waiting)
+    source.fetch_error = None
+    assert (await w.process(store.add_request(TEXT, RequestKind.TEXT))).state == RequestState.DONE
+    asked, searched = len(source.fetched), len(provider.searches)
+    _hours_pass(store, waiting, 24)
+    assert (await w.process(waiting)).state == RequestState.DUPLICATE
+    assert (len(source.fetched), len(provider.searches)) == (asked, searched)
+
+
+async def test_the_bots_words_go_to_the_log_and_only_the_code_to_the_row(lenv, caplog):
+    _, store, notifier, provider, _, _ = lenv
+    provider.files = []
+    w = make(lenv, source=_silent_bot(code=BotOutcome.RATE_LIMITED, reply="Hi Eyal,\nlimit reached"))
+    rid = store.add_request(TEXT, RequestKind.TEXT)
+    with caplog.at_level("INFO"):
+        r = await w.process(rid)
+    assert r.bot_outcome == "rate_limited" and r.bot_asked_at
+    line = next(m for m in caplog.messages if "bot reply" in m)
+    assert line.startswith(f"req#{rid}: ") and line.endswith("(rate_limited): source bot did not send the file; "
+                                                             "bot reply: Hi Eyal, limit reached")
+    assert "Eyal" not in str(vars(r)) and "Eyal" not in str(notifier.sent)

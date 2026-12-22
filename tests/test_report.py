@@ -817,3 +817,42 @@ def test_a_failure_report_sends_the_failure_as_previewed(app, server):
     assert out["sent"] is True
     with zipfile.ZipFile(io.BytesIO(got.seen[0].content)) as zf:
         assert {n: zf.read(n).decode() for n in zf.namelist()} == {f["name"]: f["text"] for f in shown["files"]}
+
+
+# ---- what the Telegram bot wrote ----------------------------------------------------------------------------
+
+def test_the_telegram_bots_words_are_in_no_file_of_a_report(tmp_path: Path):
+    """The bot is a third party and may greet the owner by name. Its words are logged for whoever has the
+    machine; a report carries the code beside them and not the words."""
+    from flackey.models import RequestKind, RequestState
+    from flackey.web.failure import load
+
+    settings = settings_for(tmp_path)
+    store = Store(settings.db_path)
+    rid = store.add_request("some words", RequestKind.TEXT)
+    said = "source bot replied without results: Hi Bobby (join t.me/secretclub)"
+    store.update_request(rid, state=RequestState.NOT_FOUND, bot_outcome="text_only",
+                         error_message=f"could not identify this track: the Deezer bot found nothing ({said}); "
+                                       "no artist and title could be read from the request, so there is nothing")
+    old = store.add_request("older", RequestKind.TEXT)       # written before quotes were taken out of it
+    store.update_request(old, state=RequestState.ERROR,
+                         error_message='source error: source bot replied without results: Hi "Bobby"')
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    (settings.data_dir / "flackey.log").write_text(
+        f"2026-12-22 10:00:00.000 INFO    flackey.worker.recovery: req#{rid}: the Deezer bot gave no file "
+        f"(text_only): {said}; bot reply: Hi Bobby (join t.me/secretclub) req#{rid} \"quoted\" end\n"
+        f"2026-12-22 10:00:01.000 INFO    flackey.worker.core: req#{rid} next line\n"
+        f"2026-12-22 10:00:02.000 INFO    flackey.worker.pipeline: req#{old} not found at source: source bot "
+        "replied without results: Hello\n\nBobby, join us\n"             # as logged before, line breaks and all
+        f"2026-12-22 10:00:03.000 INFO    flackey.worker.core: req#{rid} last line\n", encoding="utf-8")
+    general = build_report(settings, {}, ClientContext())
+    reports = [general] + [build_report(settings, {}, ClientContext(), failure=load(store, i)) for i in (rid, old)]
+    for rep in reports:
+        text = "\n".join(rep.files.values()) + str(rep.summary) + str(rep.diagnosis)
+        assert "Bobby" not in text and "secretclub" not in text and "quoted" not in text
+    log = general.files["flackey.log"]
+    assert "(text_only)" in log and "next line" in log and "last line" in log       # what is needed to diagnose it stays
+    for rep, i in zip(reports[1:], (rid, old), strict=True):
+        import json
+        assert json.loads(rep.files[f"request-{i}.json"])["request"]["id"] == i
+    assert "no artist and title could be read" in reports[1].files["report.txt"]

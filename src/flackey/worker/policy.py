@@ -12,7 +12,8 @@ RETRY_BACKOFF_S = (30, 120)  # wait before attempt 2, before attempt 3
 # come first and cost no attempt: about an hour in all, spaced out so the bot is asked only a handful of
 # times. Counted until the bot actually sends a file: a bot that answers every search and then never sends
 # the file (Nov 18, four tracks) would otherwise reset the count each pass and be retried for ever. Once
-# they are spent the ordinary ladder above takes over.
+# they are spent, a track Soulseek may still turn up goes to the long wait (LONG_RETRY_OUTCOMES), and any
+# other to the ordinary ladder above.
 TELEGRAM_RETRY_WAITS_S = (60, 300, 900, 1800)
 REVIEW_BUTTONS = 5
 # IDENTIFYING and FETCHING are here because a download in progress is exactly the thing an owner watching a
@@ -131,6 +132,12 @@ LONG_RETRY_OUTCOMES = {"no_pick", "fingerprint_failed", "transfer_failed", "dama
                        "transfer_timeout", "too_slow", "queued", "unavailable", "interrupted"}
 LONG_RETRY_EVERY_S = 6 * 3600
 LONG_RETRY_TIMES = 12            # 3 days at 6 h
+# How long the bot is left alone, during that long wait, after an ask that got no file. The bot is a shared
+# service with one conversation for the whole queue, and a silent ask holds it for up to 90 s, so asking on all
+# 12 looks (let alone with TELEGRAM_RETRY_WAITS_S on each) would block it and invite a ban. Once a day, one ask
+# and no quick repeats: long enough for a daily quota to come back, and with looks every 6 h it falls on the
+# 4th, 8th and last. The looks in between are Soulseek only.
+BOT_ASK_AGAIN_S = 24 * 3600
 MAINTENANCE_EVERY_S = 86_400
 # How long the worker waits quietly for slskd to answer at startup before it says so once: the sidecar's own
 # start timeout (`slskd_process.SLSKD_START_TIMEOUT_S`), past which it has given up starting.

@@ -197,6 +197,9 @@ class Store:
         # JSON. NULL on every other row, and cleared once the track is filed.
         self._ensure_column("requests", "drive_wait_path", "TEXT")
         self._ensure_column("requests", "drive_wait_filing", "TEXT")
+        # How the last ask of the Telegram bot ended without a file, and when (`Request.bot_outcome`)
+        self._ensure_column("requests", "bot_outcome", "TEXT")
+        self._ensure_column("requests", "bot_asked_at", "TEXT")
         # The column was added with a DEFAULT of 0, which is a lie about any request that is parked right
         # now: being in awaiting_review *is* the record that it was sent for review. Without this the rung
         # would disappear from under the owner the moment they answered the question they came back to.
