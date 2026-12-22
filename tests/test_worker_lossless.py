@@ -2834,6 +2834,33 @@ async def test_the_offer_is_searched_only_with_the_queue_empty_and_stops_at_the_
     assert _offer(store, r.track_id) == {"status": "available", "length_s": 20, "mix_name": "Extended Mix"}
 
 
+async def test_a_track_filed_on_its_own_words_is_searched_for_its_extended_mix_too(lenv, monkeypatch,
+                                                                                  tmp_path: Path):
+    """No record from the bot, so the request has no chosen candidate. The offer search used to stop there
+    and write "none" without asking Soulseek (found 2026-12-22)."""
+    settings, store, _notifier, provider, _ = _extended_env(lenv, monkeypatch, tmp_path, prefer=False)
+    monkeypatch.setattr(extended_mod, "LONGER_BY_S", 5)
+
+    async def found(cand, http):
+        return 111, "found"
+
+    monkeypatch.setattr(acoustic_mod, "find_deezer_record", found)
+    w = make(lenv, settings=settings.model_copy(update={"source_enabled": False}))
+    rid = store.add_request(TEXT_AT, RequestKind.TEXT)
+    store.update_request(rid, query_artist="Astral Projection", query_title="Into the Void", query_duration_s=3)
+    r = await w.process(rid)
+    assert r.state == RequestState.DONE and r.chosen_candidate_id is None
+    assert _offer(store, r.track_id) == {"status": "pending"}
+    provider.searches.clear()
+    await _scan(w)
+    assert provider.searches == ["Astral Projection Into the Void extended"]
+    assert _offer(store, r.track_id)["status"] == "available"
+    assert (await w.get_extended(r.track_id)).startswith("Swapped in the Extended Mix")
+    t = store.get_track(r.track_id)
+    assert (t.mix_name, t.duration_s) == ("Extended Mix", 20)
+    assert not list(settings.tmp_dir.iterdir())
+
+
 async def test_a_copy_not_clearly_longer_is_no_offer(lenv, monkeypatch, tmp_path: Path):
     """The real-pair run's Paul van Dyk "club mix" was shorter than the radio edit it was found for."""
     w, r, _settings, store, _notifier, provider, _ = await _filed_with_offer(lenv, monkeypatch, tmp_path)
