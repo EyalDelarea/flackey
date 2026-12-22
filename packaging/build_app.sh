@@ -58,6 +58,18 @@ echo "==> helpers"
 packaging/fetch_helpers.sh
 
 echo "==> bundle"
+if [[ "$(uname -m)" == arm64 ]]; then
+  # Left to itself uv picks the wheels for the build machine's own macOS: numpy's macosx_14_0 build, which
+  # needs Accelerate symbols that macOS has only had since 13.3, so v0.8.6 and earlier did not open on 12.0
+  # to 13.2. MACOSX_DEPLOYMENT_TARGET makes uv choose from the same uv.lock as if on macOS 12: numpy's
+  # macosx_11_0 wheel, which carries its own OpenBLAS. An environment of its own, made new each time, so no
+  # wheel is left over from a developer's .venv; UV_NO_SYNC stops the `uv run` below from changing it.
+  # On Intel, the mac-intel job in checks.yml prepares the environment before this script and sets UV_NO_SYNC.
+  export MACOSX_DEPLOYMENT_TARGET=12.0 UV_PROJECT_ENVIRONMENT="$BUILD/venv"
+  rm -rf "$UV_PROJECT_ENVIRONMENT"
+  uv sync --frozen --group bundle --python-platform aarch64-apple-darwin --no-build-package numpy
+  export UV_NO_SYNC=1
+fi
 # `.noindex` keeps Spotlight from listing this build next to the installed app: typing "Flackey" once
 # opened a weeks-old local build, which could not update in place and fell back to the installer.
 uv run --frozen --group bundle pyinstaller --noconfirm --clean \
@@ -79,6 +91,10 @@ chmod 755 "$HELPER_DIR/flackey-update-helper"
 # Checked on the binary itself: v0.6.0 shipped a helper needing macOS 14, and users on 12 and 13 could
 # not update. Both CI installer jobs run this script, so the arm64 and x86_64 helpers are each checked.
 packaging/check_min_macos.sh "$HELPER_DIR/flackey-update-helper" 12.0
+
+echo "==> minimum macOS of everything in the bundle"
+# One library built for a newer macOS is enough to stop the app from opening on an older one.
+packaging/check_min_macos.sh "$BUILD/dist.noindex/Flackey.app" 12.0
 
 # A bundle assembled file by file carries no signature, and macOS treats an unsigned-but-modified bundle
 # worse than a plainly unsigned one: an ad-hoc signature is free and makes it merely unsigned.

@@ -318,3 +318,42 @@ def test_the_build_refuses_a_helper_that_needs_a_newer_macos_than_12(tmp_path, t
 def test_the_release_build_checks_the_helper_it_ships():
     build = (SOURCE.parent / "build_app.sh").read_text()
     assert 'packaging/check_min_macos.sh "$HELPER_DIR/flackey-update-helper" 12.0' in build
+
+
+def _binary(path: Path, target: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["clang", f"-mmacosx-version-min={target}", "-o", str(path), "-x", "c", "-"],
+                   input="int main(void) { return 0; }", text=True, check=True, capture_output=True)
+
+
+def _check_folder(folder: Path) -> subprocess.CompletedProcess:
+    return subprocess.run([str(CHECK_MIN_MACOS), str(folder), "12.0"], capture_output=True, text=True, check=False)
+
+
+def test_the_minimum_macos_check_names_every_binary_in_a_bundle_that_is_too_new(tmp_path):
+    """v0.8.6's Apple Silicon app carried a numpy built for macOS 14 and did not open on 12.0 to 13.2."""
+    app = tmp_path / "Some App.app"
+    _binary(app / "Contents/MacOS/main", "12.0")
+    (app / "Contents/Info.plist").write_text("not a binary")
+    good = _check_folder(app)
+    assert good.returncode == 0, good.stderr
+    assert "all 1 Mach-O files" in good.stdout
+
+    _binary(app / "Contents/Frameworks/numpy/first.so", "14.0")
+    _binary(app / "Contents/Frameworks/second one.dylib", "13.3")
+    bad = _check_folder(app)
+    assert bad.returncode == 1
+    assert "Contents/Frameworks/numpy/first.so" in bad.stderr and "needs macOS 14.0" in bad.stderr
+    assert "Contents/Frameworks/second one.dylib" in bad.stderr and "needs macOS 13.3" in bad.stderr
+    assert "2 of 3 Mach-O files" in bad.stderr
+
+
+def test_the_minimum_macos_check_fails_on_a_folder_with_no_binaries(tmp_path):
+    (tmp_path / "readme.txt").write_text("nothing to check")
+    assert _check_folder(tmp_path).returncode == 1
+
+
+def test_the_release_build_checks_the_whole_app_after_the_last_binary_is_added():
+    build = (SOURCE.parent / "build_app.sh").read_text()
+    check = build.index('packaging/check_min_macos.sh "$BUILD/dist.noindex/Flackey.app" 12.0')
+    assert build.index("clang ") < check < build.index("codesign --force")
