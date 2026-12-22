@@ -3,7 +3,8 @@
     release_ci.py retry             re-run what never got a runner (rerun-unacquired.yml)
     release_ci.py notify            tell the owner a release was published, or that it stopped
     release_ci.py bump-failed VER   tell the owner the `release` workflow stopped before the tag
-    release_ci.py guard             may this tag be published? (checks.yml, before signing)
+    release_ci.py guard             may this tag be published? (checks.yml, before signing and publishing)
+    release_ci.py mac-passed SHA    did this commit of main pass on every Mac? (checks.yml)
 
 GitHub cancels a job that waits 15 minutes for a hosted runner. Such a job has no steps, no runner and an
 annotation saying it "was not acquired by Runner". Only that is retried. If anything else in the run
@@ -30,12 +31,16 @@ TAG = re.compile(r"v(\d{1,9})\.(\d{1,9})\.(\d{1,9})", re.ASCII)
 
 # How long and how many attempts a run gets: (hours since it started, attempts). GitHub emails the owner
 # about every attempt that ends without a runner, re-runs by this script included, and a repo can't turn
-# that off. So: few attempts, further and further apart, not one after the other.
+# that off. So the number is small. Four covers an hour, and most starved jobs find a runner by then; `main`
+# and pull requests stop there, since no required check runs on a Mac.
 RELEASE_BUDGET = (24, 10)
-OTHER_BUDGET = (6, 3)
-# Minutes to leave after the first attempt, the second and so on; the last one repeats. Each attempt also
-# waits 15 minutes in GitHub's own queue.
-PAUSES = (15, 30, 60, 120)
+OTHER_BUDGET = (6, 4)
+# Minutes to leave after the first attempt, the second and so on; the last one repeats. Each attempt has
+# already waited 15 minutes in GitHub's own queue. The first three re-runs come straight from the event at
+# the end of the attempt before, because GitHub can run a schedule hours late. That event does fire after
+# a re-run made with GITHUB_TOKEN, seen after two in a row; past three chained workflow_run levels GitHub
+# promises nothing, so from there on the schedule takes over.
+PAUSES = (0, 0, 0, 30, 60, 120)
 # Most runs re-run by one call.
 MAX_RERUNS = 3
 # An annotation can appear a little after its job ends. Until then a job cancelled with no steps may still
@@ -43,6 +48,9 @@ MAX_RERUNS = 3
 SETTLE = timedelta(minutes=10)
 # How far back to look: the release budget, and a day to report how it ended.
 LOOKBACK = timedelta(hours=48)
+
+# The jobs a version bump may skip, by the names checks.yml gives them.
+MAC_JOBS = {"pytest (macOS)", "Flackey installer (Apple Silicon)", "Flackey installer (Intel Mac)"}
 
 OPEN = {"active", "wait", "retry"}
 
@@ -196,6 +204,21 @@ class GitHub:
                  for j in jobs if never_started(j)}
         return decide(run, jobs, notes, release=release, now=now)
 
+    def published(self, tag: str) -> dict | None:
+        return next((r for r in self.pages("releases?per_page=100")
+                     if r["tag_name"] == tag and not r["draft"]), None)
+
+    def mac_passed(self, sha: str) -> bool:
+        """Did every Mac job pass in main's own `checks` run of this commit? Skipped is not passed."""
+        query = urllib.parse.urlencode({"event": "push", "branch": "main", "head_sha": sha, "per_page": 100})
+        runs = [r for r in self.pages(f"actions/workflows/checks.yml/runs?{query}", "workflow_runs")
+                if kind(r, self.repo) == "main" and r["head_sha"] == sha]
+        if not runs:
+            return False
+        newest = max(runs, key=lambda r: r["run_number"])
+        jobs = self.pages(f"actions/runs/{newest['id']}/jobs?per_page=100", "jobs")
+        return MAC_JOBS <= {j["name"] for j in jobs if j["conclusion"] == "success"}
+
     def tag_sha(self, tag: str) -> str | None:
         """The commit a tag points at now; None if the tag is gone."""
         refs = self.call(f"git/matching-refs/tags/{tag}")
@@ -237,7 +260,7 @@ class GitHub:
         pulls = self.pulls_from(f"release/{tag}", "all")
         if not pulls and sha:
             pulls = [p for p in self.call(f"commits/{sha}/pulls")
-                     if (p["head"]["repo"] or {}).get("full_name") == self.repo]
+                     if p["merged_at"] or (p["head"]["repo"] or {}).get("full_name") == self.repo]
         return pulls[0]["number"] if pulls else None
 
     def comment_once(self, tag: str, sha: str | None, marker: str, text: str) -> None:
@@ -266,6 +289,11 @@ def current_releases(gh: GitHub, now: datetime) -> list[dict]:
 def retry(gh: GitHub, now: datetime) -> None:
     due, release_open = [], False
     for run in current_releases(gh, now):
+        # Published already: this is a "Re-run all jobs" afterwards. The guard would refuse its result, so it
+        # gets no more Macs and holds nobody up.
+        if gh.published(run["head_branch"]):
+            print(f"{run['head_branch']} is published: nothing to re-run")
+            continue
         action, why = gh.verdict(run, release=True, now=now)
         print(f"{run['head_branch']} run {run['id']} attempt {run['run_attempt']}: {action}, {why}")
         release_open |= action in OPEN
@@ -295,8 +323,7 @@ def notify(gh: GitHub, now: datetime) -> None:
         if action in OPEN:
             continue
         tag, sha = run["head_branch"], run["head_sha"]
-        release = next((r for r in gh.pages("releases?per_page=100")
-                        if r["tag_name"] == tag and not r["draft"]), None)
+        release = gh.published(tag)
         missing = missing_assets(tag, release)
         if release and not missing:
             gh.comment_once(tag, sha, f"{tag} {run['id']} published",
@@ -318,10 +345,11 @@ def bump_failed(gh: GitHub, raw: str) -> None:
     if not TAG.fullmatch(tag) or gh.tag_sha(tag):
         return
     run = os.environ["GITHUB_RUN_ID"]
-    gh.comment_once(tag, None, f"{tag} {run} attempt {os.environ['GITHUB_RUN_ATTEMPT']} stopped",
+    # Without a bump pull request yet, the comment goes to the last one merged into main.
+    gh.comment_once(tag, os.environ["GITHUB_SHA"], f"{tag} {run} attempt {os.environ['GITHUB_RUN_ATTEMPT']} stopped",
                     f"**The `release` workflow for {tag} stopped** before it pushed the tag, so nothing "
-                    f"was built. The run says why. If this pull request was only slow to merge, run the "
-                    f"workflow again with the same version once it has. https://github.com/{gh.repo}/actions/runs/{run}")
+                    f"was built. The run says why. If the version bump's pull request was only slow to "
+                    f"merge, run the workflow again with the same version once it has. https://github.com/{gh.repo}/actions/runs/{run}")
 
 
 def check_guard(gh: GitHub) -> None:
@@ -349,6 +377,13 @@ def main(argv: list[str]) -> None:
                 print(f"::warning::GitHub's API refused a call, the next run tries again: {exc}")
         case ["bump-failed", version_input]:
             bump_failed(gh, version_input)
+        case ["mac-passed", sha]:
+            try:
+                passed = gh.mac_passed(sha)
+            except Exception as exc:  # noqa: BLE001 -- doubt means a full build, never a skipped one
+                print(f"could not tell, so not passed: {exc}", file=sys.stderr)
+                passed = False
+            print("true" if passed else "false")
         case ["guard"]:
             check_guard(gh)
         case _:

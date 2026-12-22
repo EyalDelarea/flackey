@@ -33,14 +33,20 @@ as what changed for them ("Added X for Y"), not the mechanism.
      is at that moment (normally the bump it just merged, but a PR merged in
      between would be included), then pushes `vX.Y.Z`.
    If the tree already has the version, it skips the PR and tags `main`.
-   If it stops before the tag, a comment on the bump PR says so. When the PR
-   was only slow to merge, run `release` again with the same version once it has.
+   If it stops before the tag, a comment on the bump PR says so, or on the last
+   PR merged into `main` if there is no bump PR yet. When the PR was only slow to
+   merge, run `release` again with the same version once it has. A version that
+   is invalid or already tagged gets no comment, only the red run.
 
    The bump PR and the bump commit on `main` skip the Mac jobs (`pytest (macOS)`
-   and both Mac installers): the tag builds the same code moments later.
-   `.github/scripts/bump_only.py` decides that from the bytes in git. If anything
-   but the version line of those three files differs, or it can't tell, every job
-   runs. A tag never skips anything.
+   and both Mac installers) when two things are certain: nothing but the version
+   line of those three files changed (`.github/scripts/bump_only.py` compares the
+   bytes in git), and all three passed on the commit of `main` below the bump.
+   Otherwise they run. A tag never skips anything.
+
+   So start a release when the last `checks` run on `main` is green. That saves
+   the Mac builds, and a bug that only shows on a Mac turns up before it costs a
+   version number: neither the bump PR nor the tag waits for the Mac jobs on `main`.
 3. The tag push runs **`checks`** (`.github/workflows/checks.yml`). After the
    test jobs (ubuntu, macOS, Windows) and the web build pass:
    - `mac` builds `Flackey.app`, smoke-launches it, and packs `Flackey.pkg`
@@ -61,21 +67,22 @@ as what changed for them ("Added X for Y"), not the mechanism.
 GitHub cancels a job that waits 15 minutes for a hosted runner, and Apple
 Silicon runners are sometimes that scarce. The **`rerun-unacquired`** workflow
 re-runs such jobs; the ones that already passed keep their results and files.
-It looks about every 10 minutes (GitHub may delay a schedule), and
-`.github/scripts/release_ci.py` decides:
+It looks when a `checks` run ends and on a 10-minute schedule, which GitHub can
+run hours late, and `.github/scripts/release_ci.py` decides:
 
 - Only a job that never got a runner is retried: cancelled, no steps, and
   GitHub's "was not acquired by Runner" message. If any job in the run failed,
   timed out or was cancelled some other way, nothing is retried.
 - A tag gets up to 10 attempts within 24 hours of the tag, `main` and pull
-  requests 3 within 6 hours. The pause after each attempt grows: 15 minutes,
-  30, an hour, then two hours each time.
+  requests 4 within 6 hours. The first four follow each other directly, which
+  takes about an hour. After that the schedule leaves half an hour, an hour,
+  then two hours each time, or longer when GitHub runs it late.
 - While a release is under way, `main` and pull requests are not retried, so
   they don't compete with it. Runs that a newer commit replaced, and runs from
   forks, never are.
 
 GitHub emails you about every attempt that finds no runner ("Run failed"), and
-nothing in the repo can stop that; the growing pauses keep it to a few. The
+nothing in the repo can stop that; the limits above keep the number down. The
 comment on the bump PR is the message that counts. To get no such emails at all,
 choose **On GitHub** instead of **Email** for Actions in your personal
 notification settings. That also ends the emails about real failures, in every
@@ -91,6 +98,10 @@ If the comment says the release **was not published**:
 - *No runner* (it gave up): open the run and choose **Re-run failed jobs**.
 - *A job failed*: a flaky failure can be re-run the same way. A real one needs a
   fix on `main` and a new version.
+
+GitHub switches schedules off after 60 days without activity in the repo. If
+that happens, enable `rerun-unacquired` again in the Actions tab before a
+release; while it is off, nothing is retried and no comment is posted.
 
 Whatever is re-run, a published release is never replaced. If a newer version
 came out in the meantime, the late one is published but not marked latest.

@@ -3,9 +3,9 @@
 # so a run can end red or cancelled although nothing failed. What is retried, for how long and how often is
 # decided in .github/scripts/release_ci.py (tests/test_release_ci.py).
 #
-# Each call looks at every recent run, whatever started it. The schedule does the re-runs, which are spaced
-# out because GitHub emails the owner about every attempt that finds no runner. The end of a `checks` run
-# is there to report a finished release at once.
+# Each call looks at every recent run, whatever started it. The end of a `checks` run starts the first
+# re-runs and reports a finished release at once. The schedule, which GitHub can run hours late, does the
+# later, spaced-out ones and picks up anything an event missed.
 #
 # Runs from forks are neither retried nor able to start a call. This always runs main's copy of the
 # script; nothing from the triggering run is checked out or downloaded.

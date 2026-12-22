@@ -2,8 +2,8 @@
 
     bump_only.py BASE HEAD
 
-checks.yml skips the Mac jobs on the release PR and on its merge to main when this says `true`; the tag
-right after it builds the same code on every Mac runner. It works from the bytes in git, not from titles,
+checks.yml skips the Mac jobs on the release PR and on its merge to main when this says `true` and the
+commit below the bump passed them; the tag right after it runs them all again. It works from the bytes in git, not from titles,
 branch names or authors: BASE must be HEAD's first parent, exactly the three version files may differ,
 and rewriting the version line in BASE's copy must reproduce HEAD's copy byte for byte. Anything else,
 an error included, is `false`, which means a full build.

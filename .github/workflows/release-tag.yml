@@ -169,7 +169,7 @@ jobs:
           persist-credentials: false
           ref: main
           sparse-checkout: .github/scripts
-      - name: Comment on the version bump's pull request
+      - name: Comment on the version bump's pull request, or on the last one merged
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
