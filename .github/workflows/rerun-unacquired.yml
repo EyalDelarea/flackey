@@ -1,45 +1,76 @@
-# Re-runs a `checks` run whose jobs never got a runner. GitHub cancels a job that waits 15 minutes for a
-# hosted runner ("The job was not acquired by Runner of type hosted even after multiple attempts"); the
-# macOS arm64 pool is short of capacity at times, so pytest (macOS) and the Apple Silicon installer die
-# in the queue without running a line. The run ends red or cancelled although nothing failed. This
-# re-runs those jobs (and what waits on them), twice at most. A job cancelled any other way -- by a
-# person, or by a newer push to a PR -- carries no such message and is left alone.
+# Re-runs `checks` runs whose jobs never got a runner, and tells the owner how a release ended. GitHub
+# cancels a job that waits 15 minutes for a hosted runner, and at times it has too few Apple Silicon Macs,
+# so a run can end red or cancelled although nothing failed. What is retried, for how long and how often is
+# decided in .github/scripts/release_ci.py (tests/test_release_ci.py).
+#
+# Each call looks at every recent run, whatever started it. The end of a `checks` run is the fast path. The
+# schedule is the one to rely on: it covers the pauses between later attempts, an event GitHub drops, and
+# its limit of three chained workflow_run levels.
+#
+# Runs from forks are neither retried nor able to start a call. This always runs main's copy of the
+# script; nothing from the triggering run is checked out or downloaded.
 name: rerun-unacquired
 
 on:
   workflow_run:
     workflows: [checks]
     types: [completed]
+  schedule:
+    # Off the hour, when GitHub delays schedules most.
+    - cron: "4-59/10 * * * *"
+  # To look now instead of waiting for the schedule.
+  workflow_dispatch:
 
 permissions: {}
+
+concurrency:
+  # One at a time. A fork's event gets a group of its own, so it can't take the place of a waiting call.
+  group: rerun-unacquired-${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name != github.repository && github.run_id || 'sweep' }}
+  cancel-in-progress: false
 
 jobs:
   rerun:
     name: re-run jobs that never got a runner
-    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 3
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       actions: write
       checks: read
+      contents: read
+      pull-requests: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - name: Re-run
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-        run: |
-          set -euo pipefail
-          unacquired=0
-          for job in $(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
-                         --jq '.jobs[] | select(.conclusion == "cancelled") | .id'); do
-            if gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' \
-                 | grep -q 'was not acquired by Runner'; then
-              echo "job $job never got a runner"
-              unacquired=1
-            fi
-          done
-          if (( unacquired )); then
-            gh run rerun "$RUN_ID" --failed
-          else
-            echo "No job was cancelled in the runner queue; nothing to re-run."
-          fi
+        run: python3 -I .github/scripts/release_ci.py retry
+
+  notify:
+    name: report a finished release
+    # Its own job, so the token that can comment can't re-run anything, and the other way round.
+    needs: rerun
+    if: ${{ !cancelled() && needs.rerun.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Comment on the release's pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -I .github/scripts/release_ci.py notify

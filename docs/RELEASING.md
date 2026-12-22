@@ -33,6 +33,14 @@ as what changed for them ("Added X for Y"), not the mechanism.
      is at that moment (normally the bump it just merged, but a PR merged in
      between would be included), then pushes `vX.Y.Z`.
    If the tree already has the version, it skips the PR and tags `main`.
+   If it stops before the tag, a comment on the bump PR says so. When the PR
+   was only slow to merge, run `release` again with the same version once it has.
+
+   The bump PR and the bump commit on `main` skip the Mac jobs (`pytest (macOS)`
+   and both Mac installers): the tag builds the same code moments later.
+   `.github/scripts/bump_only.py` decides that from the bytes in git. If anything
+   but the version line of those three files differs, or it can't tell, every job
+   runs. A tag never skips anything.
 3. The tag push runs **`checks`** (`.github/workflows/checks.yml`). After the
    test jobs (ubuntu, macOS, Windows) and the web build pass:
    - `mac` builds `Flackey.app`, smoke-launches it, and packs `Flackey.pkg`
@@ -41,7 +49,43 @@ as what changed for them ("Added X for Y"), not the mechanism.
      expected to retire around fall 2027) and names its output `Flackey-Intel.pkg`
      and `Flackey-X.Y.Z-intel.zip`;
    - `windows` builds and smoke-launches `Flackey-Setup.exe`;
-   - `release` signs and publishes them.
+   - `release` signs and publishes them, only if every job above passed. It
+     refuses a tag that is already published, that has moved since the build, or
+     that has a draft release made by a person.
+4. That's all. The release publishes itself when its last job finishes, even
+   hours later, and a comment on the bump PR that mentions the owner says
+   **published**, or **was not published** and why.
+
+## When GitHub has no Mac to give
+
+GitHub cancels a job that waits 15 minutes for a hosted runner, and Apple
+Silicon runners are sometimes that scarce. The **`rerun-unacquired`** workflow
+re-runs such jobs; the ones that already passed keep their results and files.
+It runs when a `checks` run ends and about every 10 minutes (GitHub may delay
+a schedule), and `.github/scripts/release_ci.py` decides:
+
+- Only a job that never got a runner is retried: cancelled, no steps, and
+  GitHub's "was not acquired by Runner" message. If any job in the run failed,
+  timed out or was cancelled some other way, nothing is retried.
+- A tag gets up to 40 attempts within 24 hours of the tag, `main` and pull
+  requests 15 within 6 hours. The first 8 follow each other directly; later
+  ones pause for at least 15 minutes. GitHub allows 50 re-runs per run.
+- While a release is under way, `main` and pull requests are not retried, so
+  they don't compete with it. Runs that a newer commit replaced, and runs from
+  forks, never are.
+
+To look right away, run `rerun-unacquired` by hand. To stop a release that is
+being retried, cancel its `checks` run while a job is queued, or delete the tag.
+
+If the comment says the release **was not published**:
+
+- *No runner* (it gave up): open the run and choose **Re-run failed jobs**.
+- *A job failed*: a flaky failure can be re-run the same way. A real one needs a
+  fix on `main` and a new version.
+
+Whatever is re-run, a published release is never replaced. If a newer version
+came out in the meantime, the late one is published but not marked latest.
+Comments cover runs whose tag was pushed in the last 48 hours.
 
 ## Secrets
 
