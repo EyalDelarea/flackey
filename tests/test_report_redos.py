@@ -122,3 +122,16 @@ def test_the_url_userinfo_pattern_never_redacts_less_than_before():
         taken_before = {(m.end(1) - 3, m.end()) for m in OLD_URL_USERINFO.finditer(text)}
         taken_now = {m.span() for m in report._URL_USERINFO.finditer(text)}
         assert taken_before <= taken_now, text
+
+
+@pytest.mark.parametrize("fill", ["a" * 200_000, "\n" * 200_000, "); no artist and title could be rea" * 6_000,
+                                  "source bot replied without results: " * 6_000, "2026-12-20 " * 20_000])
+def test_taking_the_bots_words_out_is_fast_on_long_text(fill):
+    from flackey.web.failure import without_bot_words
+
+    text = "2026-12-20 10:00:00.000 INFO    flackey: source bot replied without results: " + fill
+    t = time.perf_counter()
+    assert without_bot_words(text).endswith("[not included]")
+    assert report._log_without_bot_words(text).endswith("[not included]\n")
+    Redactor([], home=HOME, users=["someone"])(text[:RUN])
+    assert time.perf_counter() - t < 5

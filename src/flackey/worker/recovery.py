@@ -77,13 +77,25 @@ class RecoveryMixin:
         if not (self.providers and self.settings.lossless_enabled):
             return None
         _, outcome = self._lossless_outcome(req.id)
-        return self._miss_reason(req.id, outcome) if outcome in LONG_RETRY_OUTCOMES else None
+        return self._miss_reason(req.id, outcome) if self._worth_waiting(req, outcome) else None
+
+    @staticmethod
+    def _worth_waiting(req: Request, outcome: str | None) -> bool:
+        """LONG_RETRY_OUTCOMES, and once the long wait has begun a failed lossless check too: it is about the
+        copies of that one look, and must not end a wait the looks before it had earned."""
+        return outcome in LONG_RETRY_OUTCOMES or (outcome == "verify_failed" and req.attempts >= MAX_ATTEMPTS)
+
+    def _telegram_hour_spent(self, req: Request) -> bool:
+        return self._telegram_misses.get(req.id, 0) >= len(TELEGRAM_RETRY_WAITS_S)
 
     def _bot_resting(self, req: Request) -> bool:
-        """During the long Soulseek wait, the bot was asked less than BOT_ASK_AGAIN_S ago and gave nothing.
+        """The bot was asked less than BOT_ASK_AGAIN_S ago and gave nothing, and this is a look of the long
+        Soulseek wait, or a quick retry on the way to it after the whole hour of TELEGRAM_RETRY_WAITS_S.
         Only while Soulseek may still change its answer: once it cannot, this pass is the track's last, and
         the bot's copy is all that is left to ask for."""
-        if req.attempts < MAX_ATTEMPTS or not req.bot_asked_at or not self._soulseek_may_change(req):
+        if req.attempts < MAX_ATTEMPTS and not (req.attempts and self._telegram_hour_spent(req)):
+            return False
+        if not req.bot_asked_at or not self._soulseek_may_change(req):
             return False
         return datetime.now(UTC) - datetime.fromisoformat(req.bot_asked_at) < timedelta(seconds=BOT_ASK_AGAIN_S)
 
@@ -203,7 +215,7 @@ class RecoveryMixin:
         # The long wait's words are what the row shows for six hours at a time, and what
         # `_requeue_for_the_bot` reads: a paused bot has to be in them, not only in the quick ladder's.
         waiting_on = f"{why}; {paused_why}" if paused else why
-        transient = outcome in LONG_RETRY_OUTCOMES
+        transient = self._worth_waiting(req, outcome)
         if self._lossless_allowed(self.store.get_request(req.id)):
             await self._retry_or_fail(req, reason, wait_s=SLOW_BACKOFF_S if outcome in SLOW_RETRY_OUTCOMES else None,
                                       long_after=waiting_on if transient else None)
