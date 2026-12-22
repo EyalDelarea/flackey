@@ -86,9 +86,13 @@ class PipelineMixin:
                 self._bot_gave_no_file(req, e)
                 usage.failure_reason(req.id, usage.reason_of(e))
                 why = self._soulseek_may_change(req)
-                if why and req.attempts >= MAX_ATTEMPTS and query.artist and query.title:
-                    # A look of the long Soulseek wait. It is Soulseek's turn, with or without the bot: ending
-                    # the pass here would spend the look without searching, or end the wait altogether.
+                spent = (self._telegram_hour_spent(req) if isinstance(e, SourceTimeout)
+                         else req.attempts + 1 >= MAX_ATTEMPTS)
+                if query.artist and query.title and (why and req.attempts >= MAX_ATTEMPTS or
+                                                     spent and self._lossless_allowed(req)):
+                    # A look of the long Soulseek wait, or a new track whose retries of the bot are spent. It is
+                    # Soulseek's turn, with or without the bot: ending the pass here would end the track without
+                    # a search. The same route, with the same checks, as when the bot is off or finds nothing.
                     await self._search_on_the_request(req, query, None, f"source error: {e}")
                     return None
                 if isinstance(e, SourceTimeout):

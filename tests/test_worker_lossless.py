@@ -3696,21 +3696,79 @@ async def test_try_again_asks_the_bot_at_once(lenv):
     assert len(source.fetched) == asked + 1 and r.attempts == 0
 
 
-async def test_a_look_that_settles_soulseeks_answer_asks_the_bot_even_while_it_rests(lenv):
-    """Every copy failed the lossless check: Soulseek is not worth another look, so this pass is the last one
-    and the bot's copy is the only thing left to try."""
+async def test_a_failed_lossless_check_late_in_the_wait_neither_ends_it_nor_wakes_the_bot(lenv):
     _, store, _, provider, _, _ = lenv
     provider.files = []
     source = _silent_bot()
     w = make(lenv, source=source)
     rid = store.add_request(TEXT, RequestKind.TEXT)
     await _until_the_long_wait(w, store, rid)
-    _hours_pass(store, rid)
+    asked = len(source.fetched)
     provider.files, provider.download_error = [lf("a")], LosslessError("not lossless", "verify_failed")
-    source.fetch_error, asked = None, len(source.fetched)
+    for look in range(1, 4):
+        _hours_pass(store, rid)
+        r = await w.process(rid)
+        assert store.lossless_outcome(rid)[1] == "verify_failed"
+        assert r.state == RequestState.QUEUED and r.attempts == MAX_ATTEMPTS + look
+        assert "did not pass the lossless check" in r.flag_reason and len(source.fetched) == asked
+    _hours_pass(store, rid)
+    source.fetch_error = None                       # the 4th look is a day after the last ask
     r = await w.process(rid)
     assert len(source.fetched) == asked + 1 and r.state == RequestState.DONE
     assert r.bot_outcome is None and r.bot_asked_at is None
+
+
+async def test_a_failed_lossless_check_on_a_new_track_still_starts_no_long_wait(lenv):
+    _, store, _, provider, _, _ = lenv
+    provider.files, provider.download_error = [lf("a")], LosslessError("not lossless", "verify_failed")
+    w = make(lenv, source=FakeSource(error=SourceNotFound("nope")))
+    r = await w.process(store.add_request(TEXT_AT, RequestKind.TEXT))
+    assert r.state == RequestState.ERROR
+
+
+async def test_the_bot_saying_it_does_not_have_the_file_starts_the_days_rest_too(lenv):
+    _, store, _, provider, _, _ = lenv
+    provider.files = []
+    source = FakeSource([good_cand()], fetch_error=SourceNotFound("candidate no longer offered by the source bot",
+                                                                  code=BotOutcome.NOT_FOUND))
+    w = make(lenv, source=source)
+    rid = store.add_request(TEXT, RequestKind.TEXT)
+    r = await _until_the_long_wait(w, store, rid)
+    assert r.bot_outcome == "not_found" and r.bot_asked_at
+    asked, looks = len(source.fetched), []
+    for look in range(1, 6):
+        _hours_pass(store, rid)
+        before = len(source.fetched)
+        assert (await w.process(rid)).state == RequestState.QUEUED
+        looks += [look] * (len(source.fetched) - before)
+    assert looks == [4] and len(source.fetched) == asked + 1
+
+
+@pytest.mark.parametrize("code,asks", [(BotOutcome.NO_REPLY, 5), (BotOutcome.CONNECTION_LOST, 7)])
+async def test_a_new_track_whose_search_the_bot_never_answers_goes_to_soulseek_and_its_long_wait(lenv, code, asks):
+    _, store, _, provider, _, _ = lenv
+    provider.files = []
+    source = FakeSource(error=SourceTimeout("source bot did not answer the search", code=code))
+    w = make(lenv, source=source)
+    rid = store.add_request(TEXT_AT, RequestKind.TEXT)
+    for n in range(1, 5):                           # the hour of Telegram waits comes first, as before
+        r = await w.process(rid)
+        assert "Telegram trouble" in r.flag_reason and not provider.searches and source.searches == n
+        store.update_request(rid, retry_after=None)
+    r = await _until_the_long_wait(w, store, rid)
+    assert provider.searches and r.attempts == MAX_ATTEMPTS and source.searches == asks
+
+
+async def test_without_an_artist_and_title_or_soulseek_a_silent_search_still_gives_up(lenv):
+    _, store, _, provider, _, _ = lenv
+    silent = SourceTimeout("source bot did not answer the search", code=BotOutcome.NO_REPLY)
+    for text, providers in (("just some words", [provider]), (TEXT_AT, [])):
+        w = make(lenv, source=FakeSource(error=silent), providers=providers)
+        rid = store.add_request(text, RequestKind.TEXT)
+        for _ in range(4 + MAX_ATTEMPTS):
+            r = await w.process(rid)
+        assert r.state == RequestState.ERROR and "did not answer the search" in r.error_message
+    assert not provider.searches
 
 
 async def test_a_lost_connection_is_not_an_ask_and_keeps_its_quick_retries(lenv):
