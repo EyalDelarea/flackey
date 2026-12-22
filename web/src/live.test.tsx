@@ -147,6 +147,84 @@ describe('the automatic update check', () => {
     await waitFor(() => expect(screen.getByText('has-health')).toBeInTheDocument())
     expect(updateSpy).toHaveBeenCalledTimes(1)
   })
+
+  describe('while the app stays open', () => {
+    const HOUR = 3600_000
+    const newer = { ...upToDate, newer: true, available: true, latest: '0.2.0' }
+    const hours = (n: number) => act(async () => { await vi.advanceTimersByTimeAsync(n * HOUR) })
+    beforeEach(() => { vi.useFakeTimers(); vi.spyOn(api, 'health').mockResolvedValue(health) })
+    afterEach(() => { vi.useRealTimers() })
+
+    const open = async () => {
+      const liveRef: { current: Live | null } = { current: null }
+      render(<Harness liveRef={liveRef} />)
+      await hours(0)
+      return liveRef
+    }
+
+    it('checks again once a day and picks up a version released meanwhile', async () => {
+      const spy = vi.spyOn(api, 'update').mockResolvedValue(upToDate)
+      const live = await open()
+      expect(spy).toHaveBeenCalledTimes(1)
+      spy.mockResolvedValue(newer)
+      await hours(23)
+      expect(spy).toHaveBeenCalledTimes(1)
+      await hours(1)
+      expect(spy).toHaveBeenCalledTimes(2)
+      expect(spy).toHaveBeenLastCalledWith('auto')
+      expect(live.current!.update).toEqual(newer)
+      await hours(48)
+      expect(spy).toHaveBeenCalledTimes(4)
+    })
+
+    it('stops when the setting is turned off, and starts when it is turned on', async () => {
+      const spy = vi.spyOn(api, 'update').mockResolvedValue(upToDate)
+      const live = await open()
+      act(() => live.current!.setSettings({ ...settings, auto_update_check: false }))
+      await hours(72)
+      expect(spy).toHaveBeenCalledTimes(1)
+      act(() => live.current!.setSettings({ ...settings, auto_update_check: true }))
+      await hours(0)
+      expect(spy).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not check again because another setting changed', async () => {
+      const spy = vi.spyOn(api, 'update').mockResolvedValue(upToDate)
+      const live = await open()
+      act(() => live.current!.setSettings({ ...settings, library_root: '/other' }))
+      await hours(1)
+      expect(spy).toHaveBeenCalledTimes(1)
+    })
+
+    it('waits while an update is being downloaded or is ready to install', async () => {
+      const spy = vi.spyOn(api, 'update').mockResolvedValue(newer)
+      vi.spyOn(api, 'updateProgress').mockReturnValue(new Promise(() => undefined))
+      await open()
+      const state = (s: string) => act(() => { FakeEventSource.last!.emit('status', { update_download: { state: s, percent: 5, version: '0.2.0' } }) })
+      for (const s of ['downloading', 'verifying', 'staged', 'installing', 'ready']) {
+        state(s)
+        await hours(25)
+        expect(spy).toHaveBeenCalledTimes(1)
+      }
+      state('error')
+      await hours(1)
+      expect(spy).toHaveBeenCalledTimes(2)
+    })
+
+    it('a failed check keeps the version already found and is tried again an hour later', async () => {
+      const spy = vi.spyOn(api, 'update').mockResolvedValue(newer)
+      const live = await open()
+      spy.mockResolvedValueOnce({ ...upToDate, ok: false, latest: null }).mockRejectedValueOnce(new Error('offline'))
+      await hours(24)
+      expect(live.current!.update).toEqual(newer)
+      await hours(1)
+      expect(live.current!.update).toEqual(newer)
+      await hours(1)
+      expect(spy).toHaveBeenCalledTimes(4)
+      await hours(23)
+      expect(spy).toHaveBeenCalledTimes(4)
+    })
+  })
 })
 
 describe('the update download', () => {

@@ -204,6 +204,32 @@ describe('the update banner', () => {
     expect(document.querySelector('.nav-badge')).toBeInTheDocument()
   })
 
+  it('stays away for a dismissed version while the app is open, and returns for a newer one or the next launch', async () => {
+    vi.useFakeTimers()
+    try {
+      const day = () => act(async () => { await vi.advanceTimersByTimeAsync(24 * 3600_000) })
+      await availableUpdate()
+      const save = vi.spyOn(api, 'saveSettings')
+      const first = render(<App />)
+      await vi.waitFor(() => expect(screen.getByText('Flackey 0.1.3 is available.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+      await day()
+      expect(api.update).toHaveBeenCalledTimes(2)          // the daily check found the same version again
+      expect(screen.queryByText(/is available/)).not.toBeInTheDocument()
+      const found = await api.update('auto')
+      vi.mocked(api.update).mockResolvedValue({ ...found, latest: '0.1.4' })
+      await day()
+      expect(screen.getByText('Flackey 0.1.4 is available.')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+      expect(save).not.toHaveBeenCalled()
+      first.unmount()
+      render(<App />)
+      await vi.waitFor(() => expect(screen.getByText('Flackey 0.1.4 is available.')).toBeInTheDocument())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('follows the download once one is running', async () => {
     await availableUpdate()
     render(<App />)

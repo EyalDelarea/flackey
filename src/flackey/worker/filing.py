@@ -651,16 +651,16 @@ class FilingMixin:
 
     def _filed_request(self, t: Track) -> tuple[Request, Candidate, CatalogTrack | None]:
         """The request, chosen candidate and record a filed track came from: what a search for another copy
-        of it starts from."""
+        of it starts from. A request filed on its own words has no chosen candidate -- Soulseek found it with
+        no record from the bot -- and starts from a stand-in built from those words."""
         if t.request_id is None:
             raise ValueError("this track has no request to search from")
         try:
             req = self.store.get_request(t.request_id)
         except KeyError:
             raise ValueError("the request this track came from has been removed") from None
-        if req.chosen_candidate_id is None:
-            raise ValueError("this track was filed without a recorded choice, so there is nothing to match")
-        cand = self.store.get_candidate(req.chosen_candidate_id)
+        cand = (self.store.get_candidate(req.chosen_candidate_id) if req.chosen_candidate_id
+                else query_candidate(req.query(), req.id))
         catalog = self.store.get_catalog_track(req.catalog_track_id) if req.catalog_track_id else None
         return req, cand, catalog
 
