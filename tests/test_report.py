@@ -837,6 +837,10 @@ def test_the_telegram_bots_words_are_in_no_file_of_a_report(tmp_path: Path):
     old = store.add_request("older", RequestKind.TEXT)       # written before quotes were taken out of it
     store.update_request(old, state=RequestState.ERROR,
                          error_message='source error: source bot replied without results: Hi "Bobby"')
+    broken = store.add_request("older still", RequestKind.TEXT)
+    store.update_request(broken, state=RequestState.NOT_FOUND, error_message="could not identify this track: the "
+                         "Deezer bot found nothing (source bot replied without results: Hello\n\nBobby); "
+                         "no artist and title could be read from the request, so there is nothing")
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     (settings.data_dir / "flackey.log").write_text(
         f"2026-12-22 10:00:00.000 INFO    flackey.worker.recovery: req#{rid}: the Deezer bot gave no file "
@@ -846,13 +850,13 @@ def test_the_telegram_bots_words_are_in_no_file_of_a_report(tmp_path: Path):
         "replied without results: Hello\n\nBobby, join us\n"             # as logged before, line breaks and all
         f"2026-12-22 10:00:03.000 INFO    flackey.worker.core: req#{rid} last line\n", encoding="utf-8")
     general = build_report(settings, {}, ClientContext())
-    reports = [general] + [build_report(settings, {}, ClientContext(), failure=load(store, i)) for i in (rid, old)]
+    reports = [general] + [build_report(settings, {}, ClientContext(), failure=load(store, i)) for i in (rid, old, broken)]
     for rep in reports:
         text = "\n".join(rep.files.values()) + str(rep.summary) + str(rep.diagnosis)
         assert "Bobby" not in text and "secretclub" not in text and "quoted" not in text
     log = general.files["flackey.log"]
     assert "(text_only)" in log and "next line" in log and "last line" in log       # what is needed to diagnose it stays
-    for rep, i in zip(reports[1:], (rid, old), strict=True):
+    for rep, i in zip(reports[1:], (rid, old, broken), strict=True):
         import json
         assert json.loads(rep.files[f"request-{i}.json"])["request"]["id"] == i
     assert "no artist and title could be read" in reports[1].files["report.txt"]

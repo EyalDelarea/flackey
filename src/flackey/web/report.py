@@ -166,13 +166,14 @@ _NAMED_SESSION = re.compile(r"(?i)(?<![\w-])([\w-]+_session(?:[_-]?id)?(?:_\d+)?
                             r"(?![^\s&;,\"']*(?:[/\\]|\.session\b))([^\s&;,\"']+)")
 
 # The Telegram bot's own words, which may greet the owner by name: to the end of the line in the log. The start
-# of them is also in the message of a search it answered with text, there followed by the closing of our own
-# sentence, or by the quote that ends a JSON line. Logs from before 0.8.6 hold up to 80 characters of it with the
-# bot's own line breaks, so there it runs to the next line that starts with a date.
+# of them (80 characters) is also in the message of a search it answered with text, there followed by the closing
+# of our own sentence, or by the quote that ends a JSON line. Versions up to 0.8.5 kept the bot's line breaks, in
+# that message and in a log line of their own, which runs to the next line that starts with a date.
 _BOT_REPLY = re.compile(re.escape(BOT_REPLY_MARK) + r"[^\n]+")
-_BOT_NO_RESULTS = re.compile(re.escape(BOT_NO_RESULTS_MARK) +
-                             r"(?:(?:(?!\n\d{4}-\d\d-\d\d )[\s\S]){1,90}(?=\n\d{4}-\d\d-\d\d )|"
-                             r"[^\n]+?(?=\)?; no artist and title|; bot reply: |\",?(?:\n|$)|\n|$))")
+_BOT_NO_RESULTS = re.compile(
+    r"(?<=not found at source: )" + re.escape(BOT_NO_RESULTS_MARK) + r"(?:(?!\n\d{4}-\d\d-\d\d )[\s\S])+|" +
+    re.escape(BOT_NO_RESULTS_MARK) + r"(?:[\s\S]{1,90}?(?=\)?; no artist and title)|"
+                                     r"[^\n]+?(?=; bot reply: |\",?(?:\n|$)|\n|$))")
 BOT_WORDS_OUT = "[not included]"
 
 
