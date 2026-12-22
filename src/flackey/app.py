@@ -243,9 +243,9 @@ async def watch_telegram_session(login: TelegramLogin, status: dict, poll_s: flo
                       "paused until then; Soulseek carries on")
 
 
-async def connect_telegram(client) -> bool | None:
+async def connect_telegram(client, on_unreachable: Callable[[str], None] = lambda _code: None) -> bool | None:
     """Connect the saved Telegram session at startup and say whether it is signed in; None when
-    Telegram could not be reached at all.
+    Telegram could not be reached at all, and `on_unreachable` hears why as a fixed code.
 
     This runs before the server and the worker, and Telethon's connect() has no deadline: on a network
     that takes the connection and then answers nothing it waited for the handshake forever, so the app
@@ -264,8 +264,10 @@ async def connect_telegram(client) -> bool | None:
             return await client.is_user_authorized()
     except TimeoutError:
         log.warning("Telegram did not answer within %gs; starting with the Deezer bot paused", timeout_s)
+        on_unreachable("timeout")
     except OSError as e:
         log.warning("Telegram is not reachable (%s); starting with the Deezer bot paused", e)
+        on_unreachable("network")
     await client.disconnect()
     return None
 
@@ -337,15 +339,16 @@ def make_on_authorized(settings: Settings, status: dict) -> Callable[[], None]:
     "Telegram off" until the next full refresh."""
     def on_authorized() -> None:
         status.update(telegram_authorized=True, telegram_unreachable=False, source_enabled=True)
-        if not settings.source_enabled:
+        if not settings.source_enabled or settings.telegram_skipped:
             # A sign-in after a skipped setup step: the bot is a source again.
-            save_settings(settings, source_enabled=True)
+            save_settings(settings, source_enabled=True, telegram_skipped=False)
     return on_authorized
 
 
 # -- opt-in usage stats (spec PR #196). Everything below is a no-op until the owner opts in. -------------
 
 USAGE_WATCH_S = 15.0
+PORT_SETTLE_S = 600.0
 
 
 def telegram_state(settings: Settings, status) -> str:
@@ -361,6 +364,91 @@ def soulseek_state(settings: Settings, status) -> str:
         return "off"
     got = (status.get("lossless_provider") or {}).get("status")
     return got if got in ("ok", "not_logged_in") else "unreachable"
+
+
+def telegram_health(settings: Settings, status) -> tuple[str | None, str | None]:
+    """The bot's connection as the source events name it, and why it is down; (None, None) when not in use
+    or never signed in (`telegram_skipped`).
+    Unlike `telegram_state` it tells an unreachable Telegram from a sign-in that is gone."""
+    state = telegram_state(settings, status)
+    if state in ("off", "not_set_up"):
+        return None, None
+    if state == "connected":
+        return "ok", None
+    if settings.telegram_skipped:
+        return None, None
+    if status.get("telegram_unreachable"):
+        return "unreachable", status.get("telegram_unreachable_reason") or "unknown"
+    return "signed_out", "not_logged_in"
+
+
+def soulseek_health(settings: Settings, status) -> tuple[str | None, str | None]:
+    state = soulseek_state(settings, status)
+    if state == "off":
+        return None, None
+    if state == "ok":
+        return "ok", None
+    if state == "not_logged_in":
+        return state, state
+    return state, (status.get("lossless_provider") or {}).get("reason") or "unknown"
+
+
+def port_closed_reason(status) -> str:
+    """With a mapping held the router said yes, so what blocks the port is past it (a VPN, a second router)."""
+    return "port_blocked" if (status.get("sharing") or {}).get("mapping") else "port_not_mapped"
+
+
+class SourcesAtLaunch:
+    """`source_at_launch`: what was already wrong when the app started, which `source_status_changed` never
+    says because it reports changes only. At most one event per source per run of the app; an opt-in mid-run
+    counts as the launch (`started`), and a second one does not say it all again.
+
+    Nothing at all in a run that was in first-time setup: the question is asked on Welcome, before there is an
+    account to be signed in to, so every new install would read as a Telegram failure. The next launch says it."""
+
+    def __init__(self, clock: Callable[[], float], status):
+        self._clock = clock
+        self._in_setup = not status.get("setup_done")
+        self._said: set[str] = set()
+        self._port_due = False           # nothing to say before `app_started`
+        self._since = clock()
+
+    def started(self, settings: Settings, status) -> None:
+        """With `app_started`, which already covers a source that is fine."""
+        self._in_setup = self._in_setup or not status.get("setup_done")      # setup can be run again
+        if self._in_setup:
+            return
+        self._port_due, self._since = "port" not in self._said, self._clock()
+        for source, (state, reason) in (("telegram", telegram_health(settings, status)),
+                                        ("soulseek", soulseek_health(settings, status))):
+            if state not in (None, "ok"):
+                self._say(source, state, reason)
+
+    def port(self, settings: Settings, status) -> None:
+        """The port's first settled state: open at once, closed only once a second check agrees (the first can
+        be a false alarm), unknown when neither came within PORT_SETTLE_S of the launch, or of Soulseek being
+        switched on if that was later."""
+        if not self._port_due or not status.get("setup_done"):
+            return
+        if not settings.soulseek_enabled:
+            self._since = self._clock()
+            return
+        sharing = status.get("sharing") or {}
+        if sharing.get("reachable") is True:
+            state, reason = "open", None
+        elif sharing.get("closed_confirmed"):
+            state, reason = "closed", port_closed_reason(status)
+        elif self._clock() - self._since >= PORT_SETTLE_S:
+            state, reason = "unknown", "port_check_failed" if sharing.get("error") else "unknown"
+        else:
+            return
+        self._port_due = False
+        self._say("port", state, reason)
+
+    def _say(self, source: str, state: str, reason: str | None) -> None:
+        if source not in self._said:
+            self._said.add(source)
+            usage.emit("source_at_launch", source=source, state=state, reason=reason)
 
 
 def port_state(status) -> str:
@@ -397,9 +485,11 @@ def emit_app_started(settings: Settings, status, store: Store, session: dict, op
 
 
 async def watch_usage(tel: usage.Telemetry, worker, status, settings: Settings, store: Store,
-                      session: dict, poll_s: float = USAGE_WATCH_S) -> None:
+                      session: dict, poll_s: float = USAGE_WATCH_S,
+                      at_launch: SourcesAtLaunch | None = None) -> None:
     """Sample the sources for the day's health and their transitions, and send `app_started` once the
     sidecar and Telegram have had a moment to settle. Reads only; never raises out."""
+    at_launch = at_launch or SourcesAtLaunch(tel.clock, status)
     last = tel.clock()
     while True:
         await asyncio.sleep(poll_s)
@@ -410,19 +500,21 @@ async def watch_usage(tel: usage.Telemetry, worker, status, settings: Settings, 
             if session:     # the launch's own start; an opt-in mid-run sends its own (`on_opt_in`)
                 emit_app_started(settings, status, store, session, tel.opted_in)
                 session.clear()
+                at_launch.started(settings, status)
+            at_launch.port(settings, status)
             now = tel.clock()
             tg, sk = telegram_state(settings, status), soulseek_state(settings, status)
             tel.health_tick(now - last,
                             soulseek=None if sk == "off" else sk == "ok",
                             telegram=None if tg in ("off", "not_set_up") else tg == "connected")
             last = now
-            if tg not in ("off", "not_set_up"):
-                tel.source_status("telegram", "ok" if tg == "connected" else "signed_out")
-            if sk != "off":
-                tel.source_status("soulseek", sk)
+            for source, (state, reason) in (("telegram", telegram_health(settings, status)),
+                                            ("soulseek", soulseek_health(settings, status))):
+                if state is not None:
+                    tel.source_status(source, state, reason)
             port = port_state(status)
             if port != "unknown":
-                tel.source_status("port", "open" if port == "yes" else "closed")
+                tel.source_status("port", "open" if port == "yes" else "closed", port_closed_reason(status))
         except Exception:
             log.debug("usage stats watcher tick failed", exc_info=True)
 
@@ -545,7 +637,8 @@ async def _run_app(settings: Settings, handle: ServerHandle) -> None:
         login = TelegramLogin(client, False, on_authorized=on_authorized, make_client=make_client,
                               on_answer=on_answer)
     else:
-        authorized = await connect_telegram(client)
+        authorized = await connect_telegram(
+            client, lambda code: status.update(telegram_unreachable_reason=code))
         if authorized is None:
             status.update(telegram_authorized=False, telegram_unreachable=True)
         elif not authorized:
@@ -609,7 +702,13 @@ async def _run_app(settings: Settings, handle: ServerHandle) -> None:
     url = f"http://{display_host}:{settings.web_port}"
 
     # Opting in mid-run counts as this launch's start: the session begins at that click.
-    tel.on_opt_in = lambda info: emit_app_started(settings, status, store, info, tel.opted_in)
+    at_launch = SourcesAtLaunch(tel.clock, status)
+
+    def on_opt_in(info: dict) -> None:
+        emit_app_started(settings, status, store, info, tel.opted_in)
+        at_launch.started(settings, status)
+
+    tel.on_opt_in = on_opt_in
 
     log.info("flackey started, worker running")
     try:
@@ -622,7 +721,7 @@ async def _run_app(settings: Settings, handle: ServerHandle) -> None:
             watch_telegram_session(login, status),
             sharing.run_forever(),
             run_usage_sender(tel),
-            watch_usage(tel, worker, status, settings, store, session))
+            watch_usage(tel, worker, status, settings, store, session, at_launch=at_launch))
     finally:
         server.should_exit = True
         end_usage(tel)

@@ -82,6 +82,8 @@ TIMEOUT_S = 10.0
 TICK_S = 5.0
 STATE_SAVE_EVERY_S = 60.0
 SOURCE_CHANGE_EVERY_S = 3600.0
+# How long the collector's "I accept this schema" is trusted (its own Cache-Control: max-age=300).
+SCHEMAS_TTL_S = 300.0
 
 
 def local_url(raw: str | None) -> str | None:
@@ -141,19 +143,20 @@ def envelope_platform() -> dict:
 
 
 def retry_after_s(r: httpx.Response, now: float) -> float | None:
-    """The collector's Retry-After, in seconds from `now` (delta-seconds or an HTTP date), capped."""
+    """The collector's Retry-After, in seconds from `now` (delta-seconds or an HTTP date), capped. None for
+    anything unreadable."""
     raw = (r.headers.get("retry-after") or "").strip()
     if not raw:
         return None
-    if raw.isdigit():
+    if raw.isascii() and raw.isdigit():       # `isdigit` alone takes "²", which float() does not
         return min(float(raw), float(MAX_BACKOFF_S))
     try:
         when = email.utils.parsedate_to_datetime(raw)
-    except (TypeError, ValueError, IndexError):
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=dt.UTC)
+        return min(max(0.0, when.timestamp() - now), float(MAX_BACKOFF_S))
+    except (TypeError, ValueError, IndexError, OverflowError):
         return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=dt.UTC)
-    return min(max(0.0, when.timestamp() - now), float(MAX_BACKOFF_S))
 
 
 def detect_channel() -> str:
@@ -199,6 +202,10 @@ def coarse_dropped(count: int) -> int:
     return next((step for step in DROPPED_STEPS if count >= step), 0)
 
 
+def _count(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
 def _parse_lines(lines: list[str]) -> tuple[list[str], list[dict]]:
     """The lines that hold one event each, and those events. A line that does not parse (a write cut short by
     a crash, a hand edit) or is not an event is skipped, so one bad line never blocks the rest."""
@@ -222,7 +229,7 @@ def _refusal(r: httpx.Response, refusals: frozenset[tuple[int, str]] = DELETE_RE
         return None
     try:
         err = r.json().get("error")
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         return None
     return err if (r.status_code, err) in refusals else None
 
@@ -282,6 +289,7 @@ class Telemetry:
         self._next_send = 0.0
         self._backoff = 0.0
         self._stopped = False             # the collector said stop for this run
+        self._accepted_at: float | None = None   # when the collector last said it takes SCHEMA_VERSION
         self.on_opt_in: Callable[[dict], None] | None = None
         self.last_delete_confirmed: str | None = None
         self.last_send: dict | None = None
@@ -379,6 +387,8 @@ class Telemetry:
             with self._lock:
                 self._queue.clear()
                 self._dropped = 0         # the old ID's count, never sent as the new ID's
+            with contextlib.suppress(OSError):
+                self._save_state()        # the count on disk is the old ID's too
             (self.data_dir / OUTBOX).unlink(missing_ok=True)
             self.install_id = str(uuid.uuid4())
             self.install_secret = new_secret()
@@ -543,7 +553,7 @@ class Telemetry:
         if not self.enabled:
             return
         with self._io:                # a worker thread's _bump_state must not change the dict mid-dump
-            text = json.dumps(self._state)
+            text = json.dumps({**self._state, "dropped": self._dropped})
             self.data_dir.mkdir(parents=True, exist_ok=True)
             tmp = self.data_dir / (STATE + ".tmp")
             tmp.write_text(text, encoding="utf-8")
@@ -571,6 +581,7 @@ class Telemetry:
 
     def _start_session(self) -> dict:
         st = self._load_state()
+        self._dropped += _count(st.pop("dropped", 0))     # lost by an earlier run and never reported
         marker = self.data_dir / MARKER
         if not st:
             previous = "first_run"
@@ -828,7 +839,13 @@ class Telemetry:
             return
         # One batch per turn. A backlog drains DRAIN_GAP_S apart; a failure backs off (jittered, and never
         # sooner than the collector's Retry-After), so a down collector costs one request per wait.
-        ok, more, wait, network_error = await self._send_batch(http)
+        try:
+            ok, more, wait, network_error = await self._send_batch(http)
+        except Exception as e:
+            # Whatever an answer did to us, the next try waits: without this the loop asks again every TICK_S.
+            log.debug("usage stats: send failed", exc_info=True)
+            self.last_send = {"status": "failed", "error": type(e).__name__, "at": self._stamp()}
+            ok, more, wait, network_error = False, True, None, None
         if ok:
             self._backoff = 0.0
             self._next_send = self.clock() + (DRAIN_GAP_S if more else self._normal_wait())
@@ -849,6 +866,11 @@ class Telemetry:
     async def _send_batch(self, http: httpx.AsyncClient) -> tuple[bool, bool, float | None, str | None]:
         """(the send worked or the batch was dropped as refused, there is more to send, the collector's
         Retry-After in seconds when it gave one, the error class when the network failed before any answer)."""
+        if self._outbox_lines() and not self._schema_accepted():
+            # Before the snapshot below, so an opt-out or New ID during this request is seen by it.
+            refused = await self._ask_schemas(http)
+            if refused is not None:
+                return refused
         with self._io:
             gen = self._gen
             raw = self._outbox_lines()
@@ -878,6 +900,32 @@ class Telemetry:
                 return True, False, None, None
             return (*self._after_batch(r, batch, dropped), None)
 
+    def _schema_accepted(self) -> bool:
+        return self._accepted_at is not None and 0 <= self.clock() - self._accepted_at < SCHEMAS_TTL_S
+
+    async def _ask_schemas(self, http: httpx.AsyncClient) -> tuple[bool, bool, float | None, str | None] | None:
+        """Ask the collector whether it takes this app's schema before sending it anything: one that is behind
+        (deploy lag, a rollback) refuses the whole batch. None when it does; otherwise what `_send_batch`
+        returns for a failed send, so the outbox stays and the question goes again on the usual backoff.
+        Never answered by sending an older schema: the new values would be refused there."""
+        self._accepted_at = None
+        try:
+            r = await http.get(f"{self.url}/v1/schemas")
+        except httpx.HTTPError as e:
+            self.last_send = {"status": "failed", "error": type(e).__name__, "at": self._stamp()}
+            return False, True, None, type(e).__name__ if isinstance(e, httpx.TransportError) else None
+        accepted = None
+        if r.status_code == 200:
+            with contextlib.suppress(ValueError, AttributeError, RecursionError):
+                accepted = r.json().get("accepted")
+        if isinstance(accepted, list) and SCHEMA_VERSION in accepted:
+            self._accepted_at = self.clock()
+            return None
+        log.info("usage stats: the collector does not take schema %d yet (HTTP %d); keeping the events",
+                 SCHEMA_VERSION, r.status_code)
+        self.last_send = {"status": "failed", "error": f"HTTP {r.status_code}, will retry", "at": self._stamp()}
+        return False, True, retry_after_s(r, self.clock()), None
+
     def _without(self, batch: list[str]) -> list[str]:
         """The outbox as it is now, less the lines of `batch`. Read again rather than taken from before the send:
         a flush can land while the batch is on the wire (the quit's `end_session` runs on the main thread), and
@@ -895,6 +943,12 @@ class Telemetry:
     def _after_batch(self, r: httpx.Response, batch: list[str], dropped: int) -> tuple[bool, bool, float | None]:
         code = r.status_code
         refused = _refusal(r, BATCH_REFUSALS)
+        if refused == "invalid" and r.json().get("field") == "schema":
+            # This collector does not know the schema (an old pod during a rollout, a rollback): nothing is
+            # wrong with the batch. Kept, not counted as lost, and the collector is asked again before the next.
+            self._accepted_at = None
+            self.last_send = {"status": "failed", "error": f"HTTP {code}, will retry", "at": self._stamp()}
+            return False, True, retry_after_s(r, self.clock())
         # What Settings > Privacy shows: "ok", or "failed" with why (kept and retried, or refused and dropped)
         if 200 <= code < 300:
             self.last_send = {"status": "ok", "events": len(batch), "at": self._stamp()}
@@ -912,7 +966,7 @@ class Telemetry:
         rest = self._without(batch)
         stop = False
         if 200 <= r.status_code < 300:
-            with contextlib.suppress(ValueError, AttributeError):
+            with contextlib.suppress(ValueError, AttributeError, RecursionError):
                 stop = bool(r.json().get("stop"))
         if stop:
             # "stop" (a revoked or missing key, or the collector's kill switch) means nothing was stored. Never
@@ -925,6 +979,8 @@ class Telemetry:
         elif 200 <= r.status_code < 300:
             self._record_sent(batch)
             self._dropped = max(0, self._dropped - dropped)   # what was reported; a drop during the send stays
+            if dropped:
+                self._save_state()      # or a crash now would report the same losses again
         else:
             # The collector's own refusal (invalid, not_owner, schema_retired): it would be refused forever (spec §6.1)
             field = ""

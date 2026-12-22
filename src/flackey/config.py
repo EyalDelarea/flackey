@@ -21,7 +21,7 @@ XDG_DATA_DIR = Path("~/.config/flackey")
 FILE_PREFIX = "flackey"
 FILE_KEYS = ("library_root", "telegram_api_id", "telegram_api_hash",
              "slskd_url", "slskd_api_key", "slskd_downloads_dir", "lossless_filing_format", "library_layout",
-             "source_enabled", "auto_update_check", "window_size", "extended_mixes",
+             "source_enabled", "telegram_skipped", "auto_update_check", "window_size", "extended_mixes",
              "telemetry_enabled", "telemetry_install_id", "telemetry_install_secret", "telemetry_opted_in",
              "telemetry_asked")
 PATH_KEYS = ("library_root", "slskd_downloads_dir")
@@ -89,6 +89,9 @@ class Settings(BaseSettings):
     # fetch -- so a request goes straight to Soulseek on its own words instead of burning three
     # 30-second timeouts per track first. See `Worker._process`.
     source_enabled: bool = True
+    # Setup's "Skip for now" without a sign-in, until there is one. The switch in Settings can turn the bot on
+    # with no account behind it, and usage stats must not call that a sign-in that was lost.
+    telegram_skipped: bool = False
     # On by default so an owner ends up on the latest release without hunting for it; /api/update still
     # only ever surfaces a stable release with a built installer, never a prerelease or a broken one.
     auto_update_check: bool = True

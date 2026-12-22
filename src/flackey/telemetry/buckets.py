@@ -1,5 +1,5 @@
 """Every measured value leaves as one of these labels, never as the number (spec §3.1). The edges are the
-schema's (`assets/telemetry_schema_v1.json`, "buckets"); `test_telemetry` checks every label made here is
+schema's (`assets/telemetry_schema_v2.json`, "buckets"); `test_telemetry` checks every label made here is
 one the schema lists."""
 from __future__ import annotations
 

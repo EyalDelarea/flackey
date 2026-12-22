@@ -1,8 +1,9 @@
 """The one schema every event is built through (spec §6.3).
 
-`assets/telemetry_schema_v1.json` is a byte-for-byte copy of the collector's `schemas/v1.json`
-(EyalDelarea/flackey-telemetry); `test_telemetry.test_schema_is_the_collectors` pins its SHA-256 to the
-collector's `v1.json.sha256`, so the two cannot drift without a test failing. The checks below are the
+`assets/telemetry_schema_v2.json` is a byte-for-byte copy of the collector's `schemas/v2.json`
+(EyalDelarea/flackey-telemetry); `test_telemetry.test_schema_is_the_collectors` pins its SHA-256, and that of
+the frozen v1 beside it, so the two sides cannot drift without a test failing. v2 is v1 plus additions, so an
+event an older version left in the outbox is still valid. The checks below are the
 collector's own, so an event this module lets through is one the collector accepts.
 """
 from __future__ import annotations
@@ -13,7 +14,7 @@ import re
 from functools import cache
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "assets" / f"telemetry_schema_v{SCHEMA_VERSION}.json"
 MAX_STRING = 50
 # Used with `fullmatch`, so the whole value must match.

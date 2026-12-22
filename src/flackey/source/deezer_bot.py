@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import re
+import time
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -10,9 +13,11 @@ from telethon import TelegramClient, events
 from telethon.errors import FloodError, RPCError, UnauthorizedError
 from telethon.tl.custom import Message
 
+from .. import telemetry
 from ..deezer import DeezerApi, DeezerError
 from ..models import BOT_NO_RESULTS_MARK, BotOutcome, Candidate, Query
 from ..telegram import probe_authorized
+from ..telemetry import buckets
 from .base import SourceError, SourceNotFound, SourceTimeout, SourceUnauthorized
 
 _TRACK_RE = re.compile(r"^dz_track:(\d+):send$")
@@ -85,6 +90,62 @@ def document_ext(msg: Message) -> str:
         named = msg.file.name.rsplit(".", 1)[1].lower()
         ext = named if named in EXT_FROM_NAME else None
     return ext or "bin"
+
+
+class _Ask:
+    """One `search` or `fetch`, for usage stats: when we last spoke to the bot (not when we began to wait for
+    our turn), and how far it got."""
+
+    def __init__(self) -> None:
+        self.at: float | None = None
+        self.answered = self.sent_file = False
+
+    def sent(self) -> None:
+        self.at = time.monotonic()
+
+    def report(self, stage: str, result: str) -> None:
+        telemetry.emit("telegram_delivery", stage=stage, result=result,
+                       wait=None if self.at is None else buckets.dur(time.monotonic() - self.at))
+
+    def why(self, e: Exception) -> str:
+        """The schema's code for how it ended, never the bot's words. What the bot's words seem to say stays in
+        the local log: the stats only say that it answered in words."""
+        code = e.code if isinstance(e, SourceError) else BotOutcome.OTHER
+        if isinstance(e, SourceError) and e.reply and code in _READ_FROM_WORDS:
+            return BotOutcome.TEXT_ONLY
+        if code is BotOutcome.DOWNLOAD_FAILED and not self.sent_file:       # a timeout before any file came
+            code = BotOutcome.NO_REPLY
+        if code is BotOutcome.OTHER and self.sent_file:
+            return BotOutcome.DOWNLOAD_FAILED
+        if code is BotOutcome.NO_REPLY and self.answered:
+            return BotOutcome.OTHER             # it sent a menu, then went quiet
+        return code
+
+
+_READ_FROM_WORDS = (BotOutcome.RATE_LIMITED, BotOutcome.NOT_FOUND, BotOutcome.OTHER)
+_ask: ContextVar[_Ask] = ContextVar("telegram_ask")      # per task: fetches overlap once the bot has answered
+
+
+def _reports(stage: str):
+    """Send one `telegram_delivery` when the call ends. A cancelled call says nothing, a search that found
+    tracks says nothing, and a search `fetch` runs for itself is part of that fetch."""
+    def wrap(call):
+        @functools.wraps(call)
+        async def run(*args, **kwargs):
+            ask = _Ask()
+            token = _ask.set(ask)
+            try:
+                out = await call(*args, **kwargs)
+            except Exception as e:
+                ask.report(stage, ask.why(e))
+                raise
+            finally:
+                _ask.reset(token)
+            if stage == "file":
+                ask.report(stage, "delivered")
+            return out
+        return run
+    return wrap
 
 
 def classify_replies(replies: list[str]) -> BotOutcome:
@@ -184,6 +245,7 @@ class DeezerBotSource:
         c.mix_name = t.title_version
         return c
 
+    @_reports("search")
     async def search(self, query: Query) -> list[Candidate]:
         async with self._bot:
             return await self._search_held(query)
@@ -193,8 +255,11 @@ class DeezerBotSource:
         reentrant, so `fetch`'s menu-lost path has to reach the search this way or block on itself."""
         try:
             async with self.client.conversation(self.bot_username, timeout=self.search_timeout) as conv:
+                ask = _ask.get()
+                ask.sent()
                 await conv.send_message(query.search_text())
                 msg: Message = await conv.get_response()
+                ask.answered = True
                 while not msg.buttons:
                     # The bot's "nothing found" reply has not been captured yet (protocol doc §3). A keyboard-less
                     # text followed by silence is treated as not-found instead of waiting for the full timeout.
@@ -245,6 +310,9 @@ class DeezerBotSource:
                 raise SourceNotFound("candidate no longer offered by the source bot", code=BotOutcome.NOT_FOUND)
         async with self.client.conversation(self.bot_username, timeout=self.fetch_timeout) as conv:
             replies: list[str] = []
+            ask = _ask.get()
+            ask.sent()
+            ask.answered = False                           # a new question, whatever the search before it got
             answer = await menu_msg.click(data=cand.source_ref.encode())  # track buttons have unique data
             popup = getattr(answer, "message", None)       # a bot can answer a button with a popup alone
             if isinstance(popup, str) and popup.strip():
@@ -260,9 +328,11 @@ class DeezerBotSource:
                     raise SourceTimeout("source bot did not send the file", code=classify_replies(replies),
                                         reply=_reply_text(replies)) from e
                 if msg.document is not None:
+                    ask.sent_file = True
                     return msg
                 replies.append(getattr(msg, "text", None) or "")
 
+    @_reports("file")
     async def fetch(self, cand: Candidate, dest_dir: Path) -> Path:
         dest_dir.mkdir(parents=True, exist_ok=True)
         try:
