@@ -766,6 +766,7 @@ if (inspect) {
   const canvas = q(".ix-canvas");
   const ctx = canvas.getContext("2d");
   const chips = [...inspect.querySelectorAll(".ix-file")];
+  const checks = q(".ix-checks");
   const rows = [...inspect.querySelectorAll(".ix-check")];
   const stamp = q(".ix-stamp");
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1232,6 +1233,7 @@ if (inspect) {
     } else if (queued && queued.at && now >= queued.at) {
       const next = queued.file;
       queued = null;
+      checks.removeAttribute("aria-live");
       run(next);
     }
     frame = playing || queued || pending ? requestAnimationFrame(loop) : 0;
@@ -1269,6 +1271,8 @@ if (inspect) {
   chips.forEach((chip) =>
     chip.addEventListener("click", () => {
       queued = null;
+      // A screen reader hears the results of a file someone picked, not of every loop.
+      checks.setAttribute("aria-live", "polite");
       run(chip.dataset.file);
     }),
   );
