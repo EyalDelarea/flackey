@@ -25,7 +25,8 @@ time you open it. What to do depends on your version of macOS:
 
 - **macOS 15 or later.** The warning has two buttons. Click **Done**, not **Move to Trash**: that one is
   the blue default button, and it deletes the installer. Then open **System Settings › Privacy & Security**,
-  scroll down and click **Open Anyway**. The button is there for about an hour; if it is gone, open the
+  scroll down and click **Open Anyway**. Confirm with Touch ID or your password, then click **Open Anyway**
+  once more when the warning comes back. The button is there for about an hour; if it is gone, open the
   installer again, click **Done**, and go straight back.
 - **macOS 12, 13 or 14.** In your Downloads folder, control-click the installer and choose **Open**, then
   click **Open** again.
