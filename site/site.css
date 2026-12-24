@@ -350,7 +350,7 @@ p {
 
 /* ---- What's new ----
    One tile per recent feature. Each drawing borrows the app's own controls
-   (sidebar rows, the segmented picker, the amber banner) at thumbnail size. */
+   (cards, buttons, the waiting ring) at thumbnail size. */
 .whats-new {
   padding: 12px 0 56px;
 }
@@ -368,9 +368,19 @@ p {
   margin: 0;
   padding: 0;
   display: grid;
-  /* At most four across, so eight tiles fill two full rows on a wide screen. */
-  grid-template-columns: repeat(auto-fit, minmax(max(210px, calc((100% - 42px) / 4)), 1fr));
+  /* Four across, two by two, then one column: never three and a leftover. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+}
+@media (max-width: 1100px) {
+  .wn-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .wn-grid {
+    grid-template-columns: 1fr;
+  }
 }
 .wn-card {
   border: 1px solid var(--line);
@@ -415,7 +425,7 @@ p {
   line-height: 1.5;
   margin: 0 4px;
 }
-/* Playlist finished: the Download page's card, with its retry and the store searches */
+/* Playlist finished: the Download page's card, with its retry */
 .wn-finish {
   width: 190px;
   padding: 8px 9px 9px;
@@ -456,7 +466,7 @@ p {
   border: 1px solid rgba(0, 0, 0, 0.14);
   white-space: nowrap;
 }
-/* New since your last Rekordbox import: the Library's banner and its button */
+/* New tracks for Rekordbox: the Library's card and its button */
 .wn-rb {
   width: 190px;
   padding: 8px 9px 9px;
@@ -471,10 +481,6 @@ p {
   font-weight: 700;
   line-height: 1.3;
 }
-.wn-rb-title b {
-  font-weight: 500;
-  color: rgba(0, 0, 0, 0.45);
-}
 .wn-rb-btn {
   justify-self: start;
   padding: 2px 8px;
@@ -482,8 +488,8 @@ p {
   border: 1px solid rgba(0, 0, 0, 0.14);
   font-size: 10.5px;
 }
-/* Intel Macs: the About This Mac line that says which installer to pick */
-.wn-intel {
+/* Waiting for a copy: the Downloads page's shelf, with one track on it */
+.wn-wait {
   width: 190px;
   padding: 8px 9px 9px;
   border-radius: 9px;
@@ -491,69 +497,25 @@ p {
   border: 1px solid rgba(0, 0, 0, 0.1);
   box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.3);
   display: grid;
-  gap: 6px;
+  gap: 5px;
 }
-.wn-intel-title {
-  font-weight: 700;
-}
-.wn-intel-row i {
-  font-style: normal;
-  color: rgba(0, 0, 0, 0.45);
-  margin-right: 6px;
-}
-.wn-intel-ok {
-  display: inline-flex;
+.wn-wait-title {
+  display: flex;
   align-items: center;
-  gap: 4px;
-  color: #248a3d;
-  font-weight: 600;
-}
-.wn-intel-ok svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* Usage stats: the app's question, with its two equal answers and neither picked */
-.wn-stats {
-  width: 176px;
-  padding: 8px 9px 9px;
-  border-radius: 9px;
-  background: #fff;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.3);
-  display: grid;
   gap: 6px;
-}
-.wn-stats-title {
   font-weight: 700;
 }
-.wn-stats-seg {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  padding: 2px;
-  border-radius: 7px;
-  background: rgba(0, 0, 0, 0.07);
+.wn-wait-ring {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid #ff9f0a;
+  border-right-color: rgba(255, 159, 10, 0.25);
+  flex: none;
 }
-.wn-stats-seg i {
-  font-style: normal;
-  text-align: center;
-  padding: 3px 4px;
-  border-radius: 5px;
-  color: rgba(0, 0, 0, 0.6);
-  white-space: nowrap;
+.wn-wait-next {
+  color: rgba(0, 0, 0, 0.5);
   font-size: 10.5px;
-}
-.wn-stats-foot {
-  color: rgba(0, 0, 0, 0.45);
-  font-size: 10.5px;
-}
-.wn-link {
-  color: var(--blue);
-  white-space: nowrap;
 }
 /* Extended mix: the Done row's offer, with the app's two buttons under it */
 .wn-ext {
@@ -593,160 +555,6 @@ p {
   background: #007aff;
   color: #fff;
   box-shadow: 0 2px 6px -2px rgba(0, 122, 255, 0.5);
-}
-/* Update banner */
-.wn-update {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 9px;
-}
-.wn-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 5px 5px 10px;
-  border-radius: 8px;
-  background: #fff6e8;
-  border: 1px solid #f5d9a8;
-  color: #8a5300;
-  white-space: nowrap;
-}
-.wn-banner b {
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 5px;
-  background: #fff;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  color: #1d1d1f;
-}
-.wn-verified {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: #248a3d;
-  font-weight: 600;
-}
-.wn-verified svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* Report a problem */
-.wn-report {
-  width: 168px;
-  padding: 8px 9px 9px;
-  border-radius: 9px;
-  background: #fff;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.3);
-  display: grid;
-  gap: 6px;
-}
-.wn-report-title {
-  font-weight: 700;
-}
-.wn-file {
-  padding: 3px 7px 3px 22px;
-  border-radius: 5px;
-  background: #f2f2f4;
-  color: rgba(0, 0, 0, 0.6);
-  font-size: 10.5px;
-  position: relative;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.wn-file::before {
-  content: "";
-  position: absolute;
-  left: 7px;
-  top: 50%;
-  width: 8px;
-  height: 10px;
-  border-radius: 1.5px;
-  background: #8e8e93;
-  transform: translateY(-50%);
-}
-.wn-send {
-  justify-self: end;
-  padding: 2px 12px;
-  border-radius: 6px;
-  background: #007aff;
-  color: #fff;
-  font-weight: 600;
-}
-
-/* Keep it anyway: the amber failed-check note above the app's primary button */
-.wn-keep {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 9px;
-}
-.wn-keep-note {
-  padding: 3px 9px;
-  border-radius: 6px;
-  background: #fff6e8;
-  border: 1px solid #f5d9a8;
-  color: #8a5300;
-  white-space: nowrap;
-}
-.wn-keep-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 11px;
-  border-radius: 6px;
-  background: #007aff;
-  color: #fff;
-  font-weight: 600;
-  box-shadow: 0 2px 6px -2px rgba(0, 122, 255, 0.5);
-}
-.wn-keep-btn svg {
-  width: 11px;
-  height: 11px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* Messy YouTube title read into the track it names */
-.wn-clean {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  max-width: 92%;
-}
-.wn-messy {
-  font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: rgba(0, 0, 0, 0.42);
-  text-decoration: line-through rgba(0, 0, 0, 0.18);
-  white-space: nowrap;
-}
-.wn-arrow {
-  color: rgba(0, 0, 0, 0.3);
-  line-height: 1;
-}
-.wn-tidy {
-  padding: 4px 10px;
-  border-radius: 7px;
-  background: #fff;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  box-shadow: 0 4px 10px -6px rgba(0, 0, 0, 0.3);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.wn-tidy i {
-  font-style: normal;
-  font-weight: 500;
-  color: rgba(0, 0, 0, 0.5);
 }
 
 .preview {
@@ -1499,6 +1307,12 @@ h2 {
   font-size: 17px;
   font-weight: 550;
   letter-spacing: -0.01em;
+}
+.verdicts-receipt {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+  color: var(--muted);
+  line-height: 1.6;
 }
 /* ---- How it works, in detail ----
    Closed by default. site.js animates the height on open and close; without it
@@ -3078,6 +2892,10 @@ footer > .footer-push {
   }
   .verdicts-note {
     margin-top: 0;
+  }
+  /* Pulled up against the grid gap, so it reads as part of the note above. */
+  .verdicts-receipt {
+    margin-top: -26px;
   }
   .gatekeeper {
     margin: 4px 0 22px;

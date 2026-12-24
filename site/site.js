@@ -121,9 +121,6 @@ fetch("https://api.github.com/repos/EyalDelarea/flackey/releases?per_page=10", {
     const version = String(data.tag_name || "").replace(/^v/, "");
     if (release)
       release.textContent = `Version ${version} · ${formatReleaseDate(data.published_at)}`;
-    // The Updates tile's banner names the current version rather than going stale in the HTML.
-    const wnVersion = document.querySelector("#wn-version");
-    if (wnVersion && version) wnVersion.textContent = version;
 
     if (notesList) {
       // Escaped like the notes themselves; the page link must also be one of this repo's releases.
@@ -267,7 +264,8 @@ if (filmVideo) {
 // The app-walkthrough demo. Every value below is interpolated per frame rather
 // than stepped between a handful of states: the percentage, the arc that draws
 // it, the byte counter and the speed all move continuously, which is what keeps
-// this from reading as a recording of a few screenshots.
+// this from reading as a recording of a few screenshots. The status lines are the
+// app's own words, from web/src/presentation.ts.
 const appDemo = document.querySelector("#app-demo");
 if (appDemo) {
   const el = (sel) => appDemo.querySelector(sel);
@@ -286,9 +284,10 @@ if (appDemo) {
   const checks = [...appDemo.querySelectorAll(".ad-check")];
 
   const URL_TEXT = "music.youtube.com/watch?v=KrbGBz8MlXo";
-  const PLACEHOLDER = "Paste a YouTube, YouTube Music, or Spotify link";
+  const PLACEHOLDER = "YouTube, YouTube Music, or Spotify";
   const CIRC = 2 * Math.PI * 19; // matches Platter.tsx's geometry
   const SIZE_MB = 61.0;
+  const PEER = "demo"; // made up, and short so the line fits a phone
 
   // Cue sheet, in seconds. The gaps are the point: a phase that changes nothing
   // for a beat is what makes the next change read as a step forward.
@@ -366,11 +365,11 @@ if (appDemo) {
       statusText,
       "status",
       {
-        search: "Working out what this is…",
-        found: "Found it · Deezer has a copy",
-        download: "Downloading from Deezer",
-        verify: "Checking the file…",
-        done: "Saved to your library",
+        search: "Looking it up on Deezer",
+        found: "Downloading the file from Soulseek",
+        download: "Downloading the file from Soulseek",
+        verify: "Checking the audio is genuine and that it is the right recording",
+        done: "FLAC 16/44.1 · via Soulseek",
       }[phase],
     );
 
@@ -415,12 +414,10 @@ if (appDemo) {
       xferText,
       "xfer",
       phase === "found"
-        ? "Connecting to Deezer…"
+        ? "Connecting to a peer…"
         : phase === "download"
-          ? `${doneMb.toFixed(1)} of ${SIZE_MB.toFixed(1)} MB · ${speed.toFixed(1)} MB/s`
-          : phase === "verify"
-            ? "Comparing against the source"
-            : "",
+          ? `${doneMb.toFixed(1)} MB of ${SIZE_MB.toFixed(1)} MB from ${PEER}${speed >= 0.05 ? ` · ${speed.toFixed(1)} MB/s` : ""}`
+          : "",
     );
 
     [T.check1, T.check2].forEach((cue, i) => {
@@ -472,9 +469,9 @@ if (appDemo) {
 // link queues every track at once, so the rows run the same state machine
 // staggered in time rather than each carrying its own cue sheet. Nine tracks
 // are queued and three are shown, which is what a list scrolled to the top
-// looks like; the counter and the bar cover all nine. The third track finds a lossy
-// source first, so it is rejected and the search carries on - the one thing a
-// batch shows that a single track cannot.
+// looks like; the counter and the bar cover all nine. The third track's first copy
+// does not pass the lossless check, so Flackey connects to the next person who has
+// it - the one thing a batch shows that a single track cannot.
 const plDemo = document.querySelector("#playlist-demo");
 if (plDemo) {
   const urlText = plDemo.querySelector(".ad-url");
@@ -485,7 +482,7 @@ if (plDemo) {
   const rows = [...plDemo.querySelectorAll(".ad-row")];
 
   const URL_TEXT = "music.youtube.com/playlist?list=OLAK5uy_nq8bhlHsmgmKdzp5ZH5dkdv9x0_XGfQ3s";
-  const PLACEHOLDER = "Paste a YouTube, YouTube Music, or Spotify link";
+  const PLACEHOLDER = "YouTube, YouTube Music, or Spotify";
   const CIRC = 2 * Math.PI * 19; // matches Platter.tsx's geometry
 
   // Master cue sheet, in seconds.
@@ -500,21 +497,21 @@ if (plDemo) {
 
   // The album, in order. `at` is when the track's row starts relative to
   // groupIn; only the first three have a row on the page, but all nine feed the
-  // counter and the bar. `reject` marks the one whose first source is lossy.
+  // counter and the bar. `reject` marks the one whose first copy is lossy.
   const TRACKS = [
-    { at: 0.0, mb: 42.8, source: "Deezer" },
-    { at: 0.5, mb: 51.3, source: "Qobuz" },
-    { at: 1.0, mb: 47.6, source: "Qobuz", reject: true },
-    { at: 1.5, mb: 39.2, source: "Deezer" },
-    { at: 2.0, mb: 55.1, source: "Qobuz" },
-    { at: 2.5, mb: 44.9, source: "Deezer" },
-    { at: 3.0, mb: 61.4, source: "Qobuz" },
-    { at: 3.5, mb: 38.7, source: "Deezer" },
-    { at: 4.0, mb: 49.5, source: "Qobuz" },
+    { at: 0.0 },
+    { at: 0.5 },
+    { at: 1.0, reject: true },
+    { at: 1.5 },
+    { at: 2.0 },
+    { at: 2.5 },
+    { at: 3.0 },
+    { at: 3.5 },
+    { at: 4.0 },
   ];
 
   // Row-local cue sheets, in seconds after that row's own start. A rejected
-  // source costs the track about a second and a half of extra searching.
+  // copy costs the track about a second and a half of extra searching.
   const PLAIN = { found: 1.35, dlStart: 1.85, dlEnd: 5.6, verify: 6.0, done: 6.7 };
   const RETRY = {
     lossy: 1.35,
@@ -570,7 +567,7 @@ if (plDemo) {
 
     // Every row is the same record, so they share the single-track demo's
     // sleeve. It arrives when the track is identified, which for a rejected
-    // source is the lossy match rather than the lossless one that replaces it.
+    // copy is the lossy one rather than the lossless one that replaces it.
     const artAt = track.reject ? c.lossy : c.found;
     setStyle(
       row.querySelector(".ad-art img"),
@@ -586,20 +583,19 @@ if (plDemo) {
       phase === "download"
         ? clamp01(1 - Math.pow(1 - s, 1.75) + Math.sin(s * 11.3 + i) * 0.014 * (1 - s)) * 100
         : null;
-    const doneMb = ((pct ?? 0) / 100) * track.mb;
 
     const statusEl = row.querySelector(".ad-status");
     put(
       statusEl,
       `s${i}`,
       {
-        search: "Working out what this is…",
-        lossy: "Best match is 320 kbps",
-        rejected: "Not lossless — looking for another source",
-        found: `Found on ${track.source}`,
-        download: `Downloading from ${track.source} · ${doneMb.toFixed(1)} of ${track.mb.toFixed(1)} MB`,
-        verify: "Checking the file…",
-        done: "Saved to your library",
+        search: "Looking it up on Deezer",
+        lossy: "Checking the audio for signs of a lossy source",
+        rejected: "Connecting to a peer…",
+        found: "Connecting to a peer…",
+        download: "Downloading the file from Soulseek",
+        verify: "Checking the audio is genuine and that it is the right recording",
+        done: "FLAC 16/44.1 · via Soulseek",
       }[phase],
     );
     toggle(statusEl, "amber", phase === "lossy" || phase === "rejected");
@@ -655,7 +651,7 @@ if (plDemo) {
 
     const saved = TRACKS.filter((_, i) => phaseOf(i, t) === "done").length;
     const queued = TRACKS.length - rows.length;
-    put(summary, "sum", `${TRACKS.length} tracks · ${saved} lossless`);
+    put(summary, "sum", `${TRACKS.length} tracks · ${Math.round((saved / TRACKS.length) * 100)}% filed`);
     put(moreLine, "more", `+ ${queued} more below`);
     // The bar steps as tracks land, the way the app's own does; the width
     // transition in CSS is what smooths it between steps.
@@ -719,8 +715,8 @@ if (chooseDemo) {
     press(cards[0].querySelector(".use"), t >= 8.2 && t < 8.4);
     chooseDemo.classList.toggle("chose", chose);
     status.textContent = chose
-      ? "Downloading the Original Mix"
-      : "Needs your choice. Three versions matched.";
+      ? "Downloading the file from Soulseek"
+      : "Needs your choice — more than one version matches. Pick the version you want.";
   };
 
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {

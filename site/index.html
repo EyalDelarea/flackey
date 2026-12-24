@@ -141,7 +141,7 @@
           </div>
         </div>
       </section>
-      <!-- What the current release can do, newest first. Each tile carries a small
+      <!-- Four recent features, never bug fixes. Each tile carries a small
            drawing of the app's own control rather than a screenshot, like the
            demos below it. The drawings are decorative; the text says it all. -->
       <section class="whats-new wrap" id="whats-new" aria-labelledby="whats-new-title">
@@ -152,18 +152,6 @@
         <ul class="wn-grid">
           <li class="wn-card">
             <div class="wn-art" aria-hidden="true">
-              <div class="wn-intel">
-                <span class="wn-intel-title">About This Mac</span>
-                <span class="wn-intel-row"><i>Processor</i>Intel Core i5</span>
-                <span class="wn-intel-ok"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>Flackey runs here</span>
-              </div>
-            </div>
-            <span class="wn-tag">v0.8.3</span>
-            <h3>Runs on Intel Macs</h3>
-            <p>Flackey now has its own installer for Intel Macs, so older Macs on macOS 12 or later can download and update it like any other.</p>
-          </li>
-          <li class="wn-card">
-            <div class="wn-art" aria-hidden="true">
               <div class="wn-finish">
                 <span class="wn-finish-title"><span class="wn-finish-mark"></span>Warm-up finished</span>
                 <span class="wn-finish-sum">9 of 10 tracks filed · 1 missing</span>
@@ -171,31 +159,31 @@
               </div>
             </div>
             <span class="wn-tag">v0.8.0</span>
-            <h3>See what’s missing, and retry it</h3>
-            <p>When a playlist finishes, a card shows what landed and what didn’t. Retry the missing tracks in one click, or export the list.</p>
+            <h3>See what’s missing</h3>
+            <p>After a playlist, see what didn’t land and retry it in one click.</p>
           </li>
           <li class="wn-card">
             <div class="wn-art" aria-hidden="true">
               <div class="wn-rb">
-                <span class="wn-rb-title">New since your last Rekordbox import <b>· 12 tracks</b></span>
+                <span class="wn-rb-title">12 new tracks for Rekordbox</span>
                 <span class="wn-rb-btn">I’ve imported these</span>
               </div>
             </div>
             <span class="wn-tag">v0.8.0</span>
-            <h3>Only the new tracks, for Rekordbox</h3>
-            <p>A playlist of just what you downloaded since your last import. Import it into Rekordbox, press “I’ve imported these”, and it starts fresh.</p>
+            <h3>Only new tracks for Rekordbox</h3>
+            <p>One playlist holds everything since your last import.</p>
           </li>
           <li class="wn-card">
             <div class="wn-art" aria-hidden="true">
-              <div class="wn-stats">
-                <span class="wn-stats-title">Hey! Eyal here 👋</span>
-                <span class="wn-stats-seg"><i>Share usage stats</i><i>Not now</i></span>
-                <span class="wn-stats-foot">Off until you choose</span>
+              <div class="wn-wait">
+                <span class="wn-wait-title"><span class="wn-wait-ring"></span>Waiting for a copy · 1</span>
+                <span>Night Signals – Tidal</span>
+                <span class="wn-wait-next">next look in 6 h</span>
               </div>
             </div>
-            <span class="wn-tag">v0.7.0</span>
-            <h3>Usage stats, only if you say yes</h3>
-            <p>Help find out why downloads fail by sharing counts like “a search found nothing”. Never song names, links or files. Off unless you turn it on. <a class="wn-link" href="privacy.html">How it works</a></p>
+            <span class="wn-tag">v0.8.0</span>
+            <h3>Waiting for a copy</h3>
+            <p>Nobody sharing a track? It waits, and you’re told when it lands.</p>
           </li>
           <li class="wn-card">
             <div class="wn-art" aria-hidden="true">
@@ -206,53 +194,7 @@
             </div>
             <span class="wn-tag">v0.5.0</span>
             <h3>Get the extended mix</h3>
-            <p>When Flackey finds a longer extended or club mix of a track, it offers it. One click swaps it in, in the same place in your library and playlists.</p>
-          </li>
-          <li class="wn-card">
-            <div class="wn-art" aria-hidden="true">
-              <div class="wn-keep">
-                <span class="wn-keep-note">Failed the quality check</span>
-                <span class="wn-keep-btn"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>Keep it anyway</span>
-              </div>
-            </div>
-            <span class="wn-tag">v0.4.0</span>
-            <h3>Keep it anyway</h3>
-            <p>A track that fails the quality check is flagged, not thrown out. Listen to it, and if it sounds right, keep it with one click.</p>
-          </li>
-          <li class="wn-card">
-            <div class="wn-art" aria-hidden="true">
-              <div class="wn-clean">
-                <span class="wn-messy">FREE DL | Bicep - Glue [CAT042]</span>
-                <span class="wn-arrow">↓</span>
-                <span class="wn-tidy">Bicep – Glue <i>(Original Mix)</i></span>
-              </div>
-            </div>
-            <span class="wn-tag">v0.4.0</span>
-            <h3>Smarter searches for messy titles</h3>
-            <p>Flackey reads past “FREE DL”, catalogue numbers and label tags, tries other likely readings on Soulseek, and is far less likely to pick the wrong remix or remaster.</p>
-          </li>
-          <li class="wn-card">
-            <div class="wn-art" aria-hidden="true">
-              <div class="wn-report">
-                <span class="wn-report-title">Report this failure</span>
-                <span class="wn-file">flackey-bug-report.zip</span>
-                <span class="wn-send">Send</span>
-              </div>
-            </div>
-            <span class="wn-tag">v0.4.0</span>
-            <h3>Report a failed download in one click</h3>
-            <p>A download that went wrong has its own Report button. The app writes the email and gathers a diagnostics file. Nothing is sent until you press Send.</p>
-          </li>
-          <li class="wn-card">
-            <div class="wn-art" aria-hidden="true">
-              <div class="wn-update">
-                <span class="wn-banner"><span>Flackey <span id="wn-version">0.6.1</span> is available.</span><b>Update</b></span>
-                <span class="wn-verified"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>Signature checked</span>
-              </div>
-            </div>
-            <span class="wn-tag">Built in</span>
-            <h3>Updates from inside the app</h3>
-            <p>Flackey tells you when a new version is out and installs it for you. Each update is checked against Flackey’s own signing key before it runs.</p>
+            <p>Found a longer version? Swap it in with one click.</p>
           </li>
         </ul>
       </section>
@@ -286,10 +228,10 @@
                     <div class="ad-xfer"></div>
                     <div class="ad-checks">
                       <span class="ad-check"
-                        ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>Match
-                        <b>98%</b></span
+                        ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>Same recording
+                        <b>98.2% match</b></span
                       ><span class="ad-check"
-                        ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>Cutoff
+                        ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>Content to
                         <b>21.8 kHz</b></span
                       >
                     </div>
@@ -328,8 +270,8 @@
                playlist link queues every track at once. Only the first three
                rows are shown - the counter and the bar cover all nine, the way
                a list scrolled to the top would. The third track is the
-               interesting one: the first source it finds is lossy, so it is
-               rejected and the search carries on. -->
+               interesting one: its first copy does not pass the lossless check, so
+               Flackey connects to the next person who has it. -->
           <div class="app-demo pl-demo" id="playlist-demo" aria-hidden="true">
             <div class="ad-toolbar">
               <div class="ad-pastebar">
@@ -463,7 +405,7 @@
                   <div class="ch-art"></div>
                   <div class="ad-text">
                     <div class="ad-title">Vibrasphere – Landmark</div>
-                    <div class="ch-status">Needs your choice. Three versions matched.</div>
+                    <div class="ch-status">Needs your choice — more than one version matches. Pick the version you want.</div>
                   </div>
                   <ul class="ch-steps">
                     <li class="ok">Search</li><li class="now choose">Choose</li><li class="download">Download</li><li>Verify</li><li>Done</li>
@@ -472,19 +414,19 @@
                 <div class="ch-cards">
                   <div class="ch-card">
                     <div class="hd"><span>Vibrasphere – Landmark <span class="ver">(Original Mix)</span></span><span class="score">91% match</span></div>
-                    <div class="meta">6:52 · preview to play · 1:17 shorter than the video</div>
+                    <div class="meta">6:52 · 1:17 shorter than the video</div>
                     <div class="actions"><span class="ch-btn play"></span><span class="ch-btn use">Use this</span><span class="elapsed">0:00</span></div>
                     <span class="ch-rail"><i></i></span>
                   </div>
                   <div class="ch-card">
                     <div class="hd"><span>Vibrasphere – Landmark <span class="ver">(Extended Mix)</span></span><span class="score">88% match</span></div>
-                    <div class="meta">8:07 · preview to play · same length as the video</div>
+                    <div class="meta">8:07 · same length as the video</div>
                     <div class="actions"><span class="ch-btn play"></span><span class="ch-btn use">Use this</span><span class="elapsed">0:00</span></div>
                     <span class="ch-rail"><i></i></span>
                   </div>
                   <div class="ch-card">
                     <div class="hd"><span>Vibrasphere – Landmark <span class="ver">(Ticon Remix)</span></span><span class="score">74% match</span></div>
-                    <div class="meta">7:34 · no preview · 0:35 shorter than the video</div>
+                    <div class="meta">7:34 · 0:35 shorter than the video</div>
                     <div class="actions"><span class="ch-btn use">Use this</span><span class="elapsed">0:00</span></div>
                     
                   </div>
@@ -750,6 +692,10 @@
         <p class="verdicts-note">
           Flackey never deletes a file just because it’s unsure.
         </p>
+        <p class="verdicts-receipt">
+          Click any track in your Library to see “Why we trust this file”: what
+          was checked, the results, and a button to check it again.
+        </p>
         <details class="deep" id="lossless-detail">
           <summary>
             <span>How it works, in detail</span>
@@ -880,6 +826,10 @@
           We didn’t invent the wheel—we’re making these great sources more
           accessible. Flackey will grow around what its users actually ask for.
         </p>
+        <p>
+          Usage stats are optional, and off unless you turn them on.
+          <a href="privacy.html">What they contain</a>
+        </p>
         <a class="text-link" href="https://github.com/EyalDelarea/flackey"
           >Explore the project <span aria-hidden="true">↗</span></a
         >
@@ -893,8 +843,10 @@
           <p class="section-intro">
             You don’t need to be a developer. Choose what you want to share and
             GitHub will guide you through a short form. Or use Report a bug
-            inside the app: it writes the email and saves a diagnostics file
-            for you to drag in. Nothing is sent until you press Send.
+            inside the app: when you press Send, it goes straight to the
+            developer with a diagnostics file. A failed download has its own
+            Report this failure link. If our server can’t be reached, the app
+            offers an email instead. Nothing is sent until you press Send.
           </p>
         </div>
         <div class="help-actions">
@@ -1007,7 +959,11 @@
                 macOS will block it the first time — see below. This is expected.
               </li>
               <li>Follow the macOS Installer steps. Flackey is placed in Applications.</li>
-              <li>Open Flackey and connect Telegram, Soulseek, or both.</li>
+              <li>
+                Open Flackey and connect Telegram, Soulseek, or both. From then on
+                you update from inside the app, and it checks each update’s
+                signature first.
+              </li>
             </ol>
             <div class="gatekeeper" id="mac-unsigned">
               <h3>macOS will say it can’t verify Flackey</h3>
@@ -1102,7 +1058,8 @@
                 Open Flackey and connect Telegram, Soulseek, or both. When Windows
                 Firewall asks about <strong>slskd</strong> (Flackey’s Soulseek
                 client), click <strong>Allow</strong> so others can download what
-                you share.
+                you share. From then on you update from inside the app, and it
+                checks each update’s signature first.
               </li>
             </ol>
             <div class="gatekeeper" id="windows-unsigned">
