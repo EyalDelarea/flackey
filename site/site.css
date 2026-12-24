@@ -2855,6 +2855,12 @@ html:not(.has-record) .opening-shot::after {
   font-size: 17px;
   line-height: 1.55;
 }
+/* It closes the page, and only a narrow window's footer brings its own space above. */
+@media (min-width: 801px) {
+  .platform-note {
+    margin-bottom: 70px;
+  }
+}
 .platform-note strong {
   color: var(--ivory);
 }
