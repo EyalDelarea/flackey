@@ -301,6 +301,43 @@ describe('the setup hint on the Telegram step', () => {
   })
 })
 
+describe('the record in first-run setup', () => {
+  const steps = () => [...document.querySelectorAll('.step')].map(e => e.className.replace('step ', ''))
+
+  it('lights once on arrival, stays beside the steps, and is already lit on the way Back', async () => {
+    vi.spyOn(api, 'health').mockResolvedValue(health({ setup_done: false }))
+    vi.spyOn(api, 'pickFolderAvailable').mockResolvedValue({ available: false })
+    vi.spyOn(api, 'saveSettings').mockResolvedValue(settings)
+    render(<App />)
+    const start = await screen.findByText('Get started')
+    expect(document.querySelector('.record-light video')).toBeInTheDocument()
+    fireEvent.click(start)
+    expect(await screen.findByRole('heading', { name: 'Where should your music live?' })).toBeInTheDocument()
+    expect(document.querySelector('.setup')).toHaveClass('lit', 'at-1')
+    expect(steps()).toEqual(['cur', 'next', 'next', 'next', 'next'])
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }))
+    expect(await screen.findByRole('heading', { name: 'Choose a file format' })).toBeInTheDocument()
+    expect(document.querySelector('.setup')).toHaveClass('lit', 'at-2')
+    expect(steps()).toEqual(['done', 'cur', 'next', 'next', 'next'])
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByText('Get started')).toBeInTheDocument()
+    expect(document.querySelector('.record-light img')).toBeInTheDocument()
+    expect(document.querySelector('video')).toBeNull()
+  })
+
+  it('is not there when Reconnect opens a step, nor once setup is done', async () => {
+    vi.spyOn(api, 'telegramStatus').mockResolvedValue({ authorized: false, configured: true, phone_masked: null })
+    vi.spyOn(api, 'health').mockResolvedValue(health())
+    render(<App />)
+    const button = await screen.findByRole('button', { name: 'Reconnect' })
+    expect(document.querySelector('.record-light')).toBeNull()
+    fireEvent.click(button)
+    expect(await screen.findByText('Welcome to Flackey')).toBeInTheDocument()
+    expect(document.querySelector('.record-light, .setup-sheet, .setup-dim')).toBeNull()
+  })
+})
+
 describe('the usage-stats setup funnel', () => {
   it('posts welcome completed, then folder shown and completed with a time bucket', async () => {
     vi.spyOn(api, 'health').mockResolvedValue(health({ setup_done: false }))

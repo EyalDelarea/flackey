@@ -707,12 +707,34 @@ button.sidebar-footer:hover { background: color-mix(in srgb, var(--selection) 50
 .setup.inset .setup-title { height: 80px; padding-top: 28px; }
 .setup-title { height: 52px; flex: none; display: flex; align-items: center; justify-content: center; border-bottom: .5px solid var(--sep); font-size: 13px; font-weight: 600; color: var(--secondary); }
 .setup-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 22px; padding: 22px 36px 20px; }
+/* First-run setup keeps the record from Welcome at the right, and the step sits on a sheet at the left in the
+   system's own light or dark. The sheet clears the traffic lights itself, so its title needs no extra bar. */
+.setup.welcome, .setup.lit { position: relative; overflow: hidden; background: #000; }
+.setup.lit .setup-title { height: 52px; padding-top: 0; }
+.setup-sheet { position: relative; flex: 1; min-height: 0; width: min(640px, 100% - 48px); margin: 24px; display: flex; flex-direction: column;
+  border-radius: 14px; background: var(--window); overflow: hidden; box-shadow: 0 0 0 .5px rgba(255,255,255,.14), 0 24px 60px rgba(0,0,0,.6);
+  /* `backwards`, not `both`: a transform left in place would trap any fixed-position dialog inside the sheet. */
+  animation: sheet-in .45s cubic-bezier(.2,.7,.2,1) backwards; }
+.setup.inset .setup-sheet { margin-top: 40px; }
+@keyframes sheet-in { from { opacity: 0; transform: translateX(-18px); } }
+/* The lamp comes up a little with each step done. */
+.setup-dim { position: absolute; inset: 0; background: #000; opacity: .66; transition: opacity .9s ease; pointer-events: none; }
+.at-2 .setup-dim { opacity: .52; } .at-3 .setup-dim { opacity: .38; } .at-4 .setup-dim { opacity: .22; } .at-5 .setup-dim { opacity: 0; }
+/* The sheet's margins cost the step room, and Soulseek's needs all there is in the window Flackey opens at, so
+   up to that height the sheet's own spacing gives it back. */
+@media (max-height: 760px) {
+  .setup.lit .setup-title { height: 40px; }
+  .setup.lit .setup-body { gap: 16px; padding-top: 16px; padding-bottom: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .setup-sheet { animation: none; } .setup-dim { transition: none; } }
 .stepper { display: flex; justify-content: center; gap: 22px; }
 .step { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--secondary); }
 .step.cur { color: var(--text); font-weight: 500; }
 .disc { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 8px; background: var(--chip); color: var(--secondary); font-size: 10px; }
 .step.cur .disc { background: var(--accent-fill); color: #fff; } .step.done .disc { background: var(--green); color: #fff; }
 .step-skipped { color: var(--tertiary); font-size: 10px; }
+.setup.lit .step.next .disc, .setup.lit .step.skipped .disc { color: color-mix(in srgb, var(--text) 75%, transparent); }
+.setup.lit .step-skipped { color: var(--secondary); }
 /* Centred while it fits, scrolled from the top when it does not. `justify-content: center` overflows
    *both* ends of an overfull box, and the top half of that spill is drawn over the stepper -- which is
    how the Soulseek step's heading ended up on top of "Telegram". Auto margins collapse to zero when
@@ -824,33 +846,51 @@ button.sidebar-footer:hover { background: color-mix(in srgb, var(--selection) 50
 .telegram-key-help b { color: var(--text); font-weight: 500; }
 .telegram-key-help a { color: var(--accent); }
 
-/* ---- Welcome ---- */
-.welcome .setup-title { border-bottom: 0; }
-.welcome-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 40px 34px; text-align: center; }
-.welcome h1 { font-size: 34px; font-weight: 700; letter-spacing: -.03em; line-height: 1.05; }
-.welcome .pitch { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.welcome .lead { max-width: 380px; font-size: 14px; color: var(--secondary); line-height: 1.45; }
-.welcome .cta { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 6px; }
-.welcome .note { font-size: 12px; color: var(--secondary); }
-.welcome-vinyl { display: block; position: relative; width: min(470px, 100%); max-height: min(48vh, 310px); aspect-ratio: 3 / 2;
-  border-radius: 4px; overflow: hidden; animation: rise .7s cubic-bezier(.2,.7,.2,1) both; }
-/* The photo has a plain white studio background baked in (no alpha). Against light mode's near-white
-   --window that is nearly invisible already; multiply erases the rest of the seam. Dark mode's window is
-   too dark for the same trick -- multiply would just blacken the photo -- so there it gets an intentional
-   light card instead of fighting the white background. */
-.welcome-vinyl-photo { display: block; width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
-.welcome-vinyl-motion { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: multiply; }
-.welcome-vinyl-disc-spin { transform-origin: 0 0; animation: welcome-vinyl-spin 40s linear infinite; }
-@keyframes welcome-vinyl-spin { to { transform: rotate(360deg); } }
-@media (prefers-color-scheme: dark) {
-  .welcome-vinyl { padding: 18px; box-sizing: border-box; border-radius: 14px; background: #f4f4f4;
-    box-shadow: 0 14px 34px rgba(0,0,0,.4); }
-  .welcome-vinyl-photo, .welcome-vinyl-motion { mix-blend-mode: normal; }
+/* ---- Welcome ----
+   The record is black in both appearances, so what stands on it is written in one dark palette in both. */
+.welcome { color-scheme: dark; color: var(--text);
+  --group: rgba(30,30,32,.84); --group-border: rgba(255,255,255,.14); --sep: rgba(255,255,255,.12);
+  --text: #F4F2EE; --secondary: rgba(255,255,255,.68); --tertiary: rgba(255,255,255,.5);
+  --accent: #0A84FF; --link-text: #5EB0FF; --selection: rgba(255,255,255,.16); --chip: rgba(255,255,255,.14);
+  --button: rgba(255,255,255,.13); --button-border: rgba(255,255,255,.18); --button-shadow: 0 .5px 1px rgba(0,0,0,.3);
+  --red-text: #FF8F85; }
+.record-light { position: absolute; inset: 0; background: #000; pointer-events: none; }
+.record-light img, .record-light video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 78% 40%; }
+.record-light.dark img, .record-light.clip img { opacity: 0; }
+.record-light.settle img { animation: settle .3s linear; }
+@keyframes settle { from { opacity: 0; } }
+/* In a narrower or taller window than the one it opens in, the record's name slides in under the words, so the
+   side they stand on is shaded. Below 700px the whole record is turned down instead. */
+@media (min-width: 701px) and (max-width: 1000px), (min-width: 701px) and (max-aspect-ratio: 14/10) {
+  .welcome .record-light::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,.74) 470px, transparent 700px); }
+}
+/* Low on the page, like the website's opening. The top 40px stay clear for the traffic lights. */
+.welcome-body { position: relative; flex: 1; min-height: 0; margin-top: 40px; display: flex; flex-direction: column; justify-content: flex-end; gap: 16px;
+  width: min(500px, 100%); padding: 0 24px 32px 44px; }
+/* The padding is room for focus rings and the heading's overhang, which a scrolling box would cut off. */
+.welcome-scroll { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; margin: -4px -8px; padding: 4px 8px; }
+.welcome-scroll > *, .welcome .cta { flex: none; }
+.welcome h1 { font-size: 68px; font-weight: 700; letter-spacing: -.055em; line-height: .95; margin-left: -4px; }
+.welcome .pitch { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.welcome .lead { max-width: 420px; font-size: 15px; color: var(--secondary); line-height: 1.45; }
+.welcome .cta { display: flex; align-items: center; gap: 14px; margin-top: 2px; }
+.welcome .cta .btn-primary { flex: none; height: 36px; border-radius: 18px; }
+.welcome .note { font-size: 12px; line-height: 1.4; color: var(--secondary); }
+.welcome .optin-links .btn-link { color: var(--link-text); }
+.welcome .modal { background: #1E1E20; }   /* the card's see-through surface is wrong for a dialog over it */
+/* `backwards` for the same reason as the setup sheet: "What's shared?" opens a dialog from inside the card. */
+.welcome .pitch, .welcome .optin-card, .welcome .cta { animation: rise .5s cubic-bezier(.2,.7,.2,1) backwards; }
+.welcome .optin-card { animation-delay: .12s; } .welcome .cta { animation-delay: .2s; }
+@media (max-height: 600px) {
+  .welcome h1 { font-size: 44px; margin-left: -2px; }
+  .welcome-body { gap: 12px; padding-bottom: 20px; }
+  .welcome-scroll { gap: 12px; }
+  .welcome .pitch { gap: 10px; }
 }
 @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 /* `.dot6.current` matched nothing -- the current-step pulse moved to `.step.current .step-mark` and this
    rule was never updated, so reduced-motion never actually silenced it. */
-@media (prefers-reduced-motion: reduce) { .welcome-vinyl, .welcome-vinyl-disc-spin, .step.current .step-mark { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .welcome .pitch, .welcome .optin-card, .welcome .cta, .step.current .step-mark { animation: none; } }
 
 /* A lossy row states its bitrate without the green check the verified lossless rows get: the check means
    "this is what it claims to be", and a 320 that lost its lossless race has not earned it. Amber, not red --
@@ -878,7 +918,10 @@ button.sidebar-footer:hover { background: color-mix(in srgb, var(--selection) 50
   .srow.stack-narrow { flex-direction: column; align-items: stretch; }
   /* Whatever a stacked row's buttons are, they sit under its text at the left, not stretched across. */
   .srow.stack-narrow .actions { justify-content: flex-start; flex-wrap: wrap; }
-  .welcome-body { padding: 0 20px 24px; }
+  /* No room beside the record: the words go over it, and it is turned down behind them. */
+  .welcome-body { width: 100%; padding: 0 24px 24px; }
+  .welcome .record-light { opacity: .24; }
+  .setup-sheet { width: auto; margin: 12px; }
   /* Four nowrap steps and three 22px gaps do not fit, and a stepper that overflows pushes the step
      titles out of the window rather than ellipsizing -- they are the only guide through setup. */
   .stepper { flex-wrap: wrap; gap: 6px 14px; }
@@ -927,8 +970,8 @@ button.sidebar-footer:hover { background: color-mix(in srgb, var(--selection) 50
 @media (prefers-color-scheme: dark) { .optin-links .btn-link { color: color-mix(in srgb, var(--link-text) 70%, white); } }
 .optin-card .btn-link:focus-visible, .optin-card .banner-dismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 .optin-foot { font-size: 11px; color: var(--secondary); }
-/* On Welcome the card sits in a centred column above a centred Get started, so its heading, answer, links and
-   footnote are centred too; only the points stay left-aligned, as a list reads best. */
+/* On Welcome the card's heading, answer, links and footnote are centred; only the points stay left-aligned, as
+   a list reads best. */
 .optin-card:not(.usage-prompt) { gap: 8px; padding: 16px 18px; border-radius: 12px; }
 .optin-card:not(.usage-prompt) .optin-head { justify-content: center; }
 .optin-card:not(.usage-prompt) .optin-title, .optin-card:not(.usage-prompt) .optin-lead,
