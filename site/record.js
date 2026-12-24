@@ -585,7 +585,7 @@
 
   const start = () => {
     const canvas = still ? document.createElement("canvas") : room.querySelector("canvas");
-    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "high-performance" });
+    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
     let at = null;
     try {
       at = gl && build(gl);
@@ -651,7 +651,10 @@
       }
     };
 
-    const REST = 40; // milliseconds between frames while nobody scrolls
+    // Milliseconds between frames while nobody scrolls. From a distance the drift is a few
+    // pixels a frame even at the slower rate. Near enough to see single grooves, and while
+    // the lamp follows the pointer, more moves, and it takes more frames to look smooth.
+    const REST = { far: 70, near: 40 };
     let clock = scrollY > innerHeight * 0.6 ? TAKE : 0; // how far into the opening
     let time = 0;
     let spin = 0.446;
@@ -711,7 +714,7 @@
       draw(gl, at, f, { spin: shown, grain: (Math.floor(time * 24) * 17.3) % 911, top: page.scroll, span: page.height });
       catchLight(f);
       if (busy) wake();
-      else timer = setTimeout(wake, REST);
+      else timer = setTimeout(wake, near < 0.33 || Math.abs(lean.to - lean.x) > 0.03 ? REST.near : REST.far);
     };
 
     layout();
