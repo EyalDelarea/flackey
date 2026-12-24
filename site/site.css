@@ -2682,8 +2682,6 @@ html:not(.has-record) .opening-shot::after {
   --label: 940px;
   --above: 150px;
   position: relative;
-  /* A Download link lands with the buttons in view, not on the record's edge. */
-  scroll-margin-top: -90px;
   padding-top: var(--above);
   text-align: center;
 }
@@ -2708,6 +2706,21 @@ html:not(.has-record) .opening-shot::after {
   align-items: center;
   justify-content: flex-end;
   min-height: calc(var(--label) * 0.54);
+}
+/* Where a Download link lands: with the buttons in view, not on the record's edge. */
+.download-spot {
+  position: absolute;
+  top: -60px;
+}
+/* A window too short for the heading and the buttons together (a phone on its side, a page
+   zoomed in) lands further down, by the Mac or Windows switch: it and what is under it,
+   290px in all, end up at the bottom of the window, below as much of the heading as fits. */
+@media (max-height: 700px), (max-width: 1000px) and (max-height: 840px) {
+  .download-spot {
+    position: static;
+    scroll-margin-top: calc(100vh - 352px);
+    scroll-margin-top: calc(100svh - 352px);
+  }
 }
 .download-mark {
   display: block;
@@ -3218,7 +3231,6 @@ body:has(.privacy) {
   .download-section {
     --label: 250px;
     --above: 200px;
-    scroll-margin-top: -230px;
     padding-top: calc(var(--label) + var(--above) * 1.6);
   }
   .record-label {
@@ -3227,6 +3239,9 @@ body:has(.privacy) {
   .download-head,
   .download-option {
     min-height: 0;
+  }
+  .download-spot {
+    top: -340px;
   }
   .download-mark {
     display: none;

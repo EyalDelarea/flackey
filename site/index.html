@@ -820,7 +820,6 @@
       </section>
       <section
         class="download-section"
-        id="download"
         aria-labelledby="download-title"
       >
         <!-- The record from straight above; the download sits on its label (record.js). -->
@@ -830,6 +829,8 @@
           <h2 id="download-title">
             Get the best quality available.<br /><span>Share it back.</span>
           </h2>
+          <!-- Where every Download link lands (site.css): the buttons have to be on screen. -->
+          <span class="download-spot" id="download"></span>
           <div class="os-picker" role="tablist" aria-label="Your computer">
             <button type="button" role="tab" id="os-tab-mac" aria-controls="os-mac" aria-selected="true">Mac</button>
             <button type="button" role="tab" id="os-tab-windows" aria-controls="os-windows" aria-selected="false" tabindex="-1">Windows</button>
