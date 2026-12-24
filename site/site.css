@@ -82,6 +82,8 @@ h2 {
 .eyebrow {
   margin-bottom: 18px;
   font-size: 16px;
+  font-weight: 400;
+  line-height: inherit;
   letter-spacing: -0.01em;
   color: var(--pewter);
 }
@@ -2597,13 +2599,13 @@ html:not(.has-record) .opening-shot::after {
 .release-note-body {
   margin-top: 22px;
 }
-.release-note h4 {
+.release-note h3 {
   margin: 18px 0;
   font-size: 16px;
   font-weight: 400;
   color: var(--pewter);
 }
-.release-note h5 {
+.release-note h4 {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2612,7 +2614,7 @@ html:not(.has-record) .opening-shot::after {
   font-weight: 650;
   letter-spacing: -0.01em;
 }
-.release-note h4 + h5 {
+.release-note h3 + h4 {
   margin-top: 0;
 }
 .release-note-icon {
@@ -2915,8 +2917,8 @@ html:not(.has-record) .opening-shot::after {
   margin-top: 52px;
   scroll-margin-top: 40px;
 }
-.gatekeeper h3 {
-  margin-bottom: 14px;
+.gatekeeper h4 {
+  margin: 0 0 14px;
   font-size: clamp(23px, 2vw, 29px);
   font-weight: 650;
   line-height: 1.15;

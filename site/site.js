@@ -50,8 +50,8 @@ function renderReleaseBody(body) {
     const first = glyphs[0] || "";
     const hasIcon = first && !/[A-Za-z0-9#]/.test(first);
     return hasIcon
-      ? `<h5><span class="release-note-icon" aria-hidden="true">${first}</span><span>${inline(glyphs.slice(1).join("").trim())}</span></h5>`
-      : `<h5>${inline(text)}</h5>`;
+      ? `<h4><span class="release-note-icon" aria-hidden="true">${first}</span><span>${inline(glyphs.slice(1).join("").trim())}</span></h4>`
+      : `<h4>${inline(text)}</h4>`;
   };
   let html = "";
   let inList = false;
@@ -75,7 +75,7 @@ function renderReleaseBody(body) {
     if (heading) {
       closeList();
       html += heading[1].length === 2
-        ? `<h4>${inline(heading[2])}</h4>`
+        ? `<h3>${inline(heading[2])}</h3>`
         : categoryHeading(heading[2]);
     } else if (/^[-*]\s+/.test(line)) {
       if (!inList) {
