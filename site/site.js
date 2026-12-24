@@ -208,8 +208,10 @@ if (filmVideo) {
   const playBtn = frame.querySelector(".film-play");
   const soundBtn = frame.querySelector(".film-sound");
   const soundLabel = frame.querySelector(".film-sound-label");
+  const failedNote = frame.querySelector(".film-failed");
   // Set once someone presses pause, so scrolling back never overrides them.
   let heldByVisitor = false;
+  let failed = false;
   filmVideo.removeAttribute("controls");
   filmVideo.muted = true;
   controls.hidden = false;
@@ -221,6 +223,8 @@ if (filmVideo) {
     playBtn.setAttribute("aria-label", paused ? "Play the film" : "Pause the film");
     soundBtn.setAttribute("aria-label", filmVideo.muted ? "Turn sound on" : "Turn sound off");
     soundLabel.textContent = filmVideo.muted ? "Sound on" : "Sound off";
+    soundBtn.hidden = failed;
+    failedNote.hidden = !failed;
   };
   // The film is white and the page is black, so its light comes up when it first plays
   // instead of cutting in; from then on the frame it stopped at stays lit.
@@ -229,7 +233,22 @@ if (filmVideo) {
     frame.classList.add("is-lit");
     frame.parentElement.classList.add("is-lit");
   });
-  const play = () => filmVideo.play().catch(sync);
+  const play = () => {
+    if (failed) {
+      failed = false;
+      filmVideo.load();
+    }
+    filmVideo.play().catch(sync);
+  };
+  // A film that cannot load still counts as playing to the browser: stop it, and say so.
+  // Play tries again.
+  const fail = () => {
+    failed = true;
+    filmVideo.pause();
+    sync();
+  };
+  filmVideo.addEventListener("error", fail);
+  filmVideo.querySelector("source").addEventListener("error", fail);
   const toggle = () => {
     if (filmVideo.paused) {
       heldByVisitor = false;
@@ -271,7 +290,7 @@ if (filmVideo) {
       ([entry]) => {
         if (entry.isIntersecting) {
           // Only a muted film comes back on its own; with sound on it waits for play.
-          if (!heldByVisitor && !filmVideo.ended && filmVideo.paused && filmVideo.muted) {
+          if (!failed && !heldByVisitor && !filmVideo.ended && filmVideo.paused && filmVideo.muted) {
             if (document.hidden) playsOnReturn = true;
             else play();
           }

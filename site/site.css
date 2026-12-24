@@ -611,6 +611,24 @@ html:not(.has-record) .opening-shot::after {
   font-size: 14px;
   font-weight: 500;
 }
+.film-btn[hidden] {
+  display: none;
+}
+/* In the sound button's place when there is no film to hear. */
+.film-failed {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  left: 18px;
+  width: fit-content;
+  margin-left: auto;
+  padding: 10px 16px;
+  border-radius: 22px;
+  color: #fff;
+  background: rgba(16, 17, 22, 0.88);
+  font-size: 14px;
+  font-weight: 500;
+}
 /* On the white film the page's light blue ring would vanish; two rings never do. */
 .film-btn:focus-visible {
   outline: 3px solid #0a66ff;
