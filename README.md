@@ -89,8 +89,9 @@ Once installed, Flackey updates itself from inside the app. Everything from
   playlists together, scrolls on its own, and has a search box to find one.
 - **Signed self-update.** Flackey checks for a new version (you can turn the check off) and installs it
   from inside the app. Every update is checked against an Ed25519 signature before it is installed.
-- **Optional usage stats.** Off unless you turn them on. They show which steps work, which fail and how long
-  they take, never song names, links or files. [What they contain](https://eyaldelarea.github.io/flackey/privacy.html).
+- **Optional usage stats.** Off unless you turn them on. They are short facts about how the app
+  is doing, including your system, settings and library size (as a range), and never song names, links or files.
+  [What they contain](https://eyaldelarea.github.io/flackey/privacy.html).
 - **In-app bug reports.** Report a bug (in the sidebar, or Settings › Advanced) sends your description, plus a zip
   of the log and system details with personal information redacted, straight to the developer when you press
   Send. Reports are kept 90 days. If the server can't be reached, it offers an email with the zip instead.
