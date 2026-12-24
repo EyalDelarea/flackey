@@ -61,7 +61,7 @@ def test_parse_response_derives_extension_and_peer_fields(fixtures: Path):
     flacs = [f for f in files if f.extension == "flac"]
     assert len(flacs) == 7 and all(f.provider == "soulseek" for f in flacs)
     assert all(f.get("extension", "") == "" for r in resp for f in r["files"])  # slskd left every extension empty
-    queued = next(f for f in flacs if f.username == "brunebrunberg")
+    queued = next(f for f in flacs if f.username == "blomveblomdal")
     assert (queued.bit_depth, queued.sample_rate, queued.length_s) == (16, 44100, 442)
     assert queued.has_free_slot is False and queued.queue_length == 8 and queued.upload_speed_bps == 1445117
     assert queued.name == "02 Hallucinogen - Orphic Thrench.flac"
