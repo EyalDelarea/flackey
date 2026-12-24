@@ -22,11 +22,12 @@
       >
     </header>
     <main>
-      <!-- The home page's opening, as it looks without WebGL. -->
+      <!-- The home page's opening, with a still of its record in place of the moving one. -->
       <section class="opening" aria-labelledby="title">
-        <div class="opening-shot">
-          <img src="/flackey/img/silver-record-spin.webp" width="1254" height="1254" alt="" />
-        </div>
+        <picture class="record-still">
+          <source media="(orientation: portrait)" srcset="/flackey/img/record-lit-tall.webp" />
+          <img src="/flackey/img/record-lit-wide.webp" width="2400" height="1500" alt="" />
+        </picture>
         <div class="opening-copy wrap">
           <div class="opening-words">
             <h1 id="title">

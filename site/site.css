@@ -345,6 +345,16 @@ html:not(.has-record) .opening-shot::after {
   height: 190px;
   background: linear-gradient(#000d 55%, transparent);
 }
+/* The page for wrong addresses: the record where the opening leaves it, as a still. */
+.record-still img {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  animation: lamp-up 1.2s ease-out 0.2s both;
+}
 .opening-copy {
   position: relative;
   padding-bottom: clamp(84px, 12vh, 124px);
