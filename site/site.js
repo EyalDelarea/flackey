@@ -222,6 +222,13 @@ if (filmVideo) {
     soundBtn.setAttribute("aria-label", filmVideo.muted ? "Turn sound on" : "Turn sound off");
     soundLabel.textContent = filmVideo.muted ? "Sound on" : "Sound off";
   };
+  // The film is white and the page is black, so its light comes up when it first plays
+  // instead of cutting in; from then on the frame it stopped at stays lit.
+  frame.classList.add("has-lights");
+  filmVideo.addEventListener("playing", () => {
+    frame.classList.add("is-lit");
+    frame.parentElement.classList.add("is-lit");
+  });
   const play = () => filmVideo.play().catch(sync);
   const toggle = () => {
     if (filmVideo.paused) {
@@ -261,217 +268,15 @@ if (filmVideo) {
   }
 }
 
-// The app-walkthrough demo. Every value below is interpolated per frame rather
-// than stepped between a handful of states: the percentage, the arc that draws
-// it, the byte counter and the speed all move continuously, which is what keeps
-// this from reading as a recording of a few screenshots. The status lines are the
-// app's own words, from web/src/presentation.ts.
-const appDemo = document.querySelector("#app-demo");
-if (appDemo) {
-  const el = (sel) => appDemo.querySelector(sel);
-  const urlText = el(".ad-url");
-  const statusText = el(".ad-status");
-  const xferText = el(".ad-xfer");
-  const artImg = el(".ad-art img");
-  const platter = el(".ad-platter");
-  const arc = el(".ad-arc");
-  const spindle = el(".ad-spindle");
-  const pctText = el(".ad-pct");
-  const verified = el(".ad-verified");
-  const group = el(".ad-group");
-  const row = el(".ad-row");
-  const steps = [...appDemo.querySelectorAll(".ad-step")];
-  const checks = [...appDemo.querySelectorAll(".ad-check")];
-
-  const URL_TEXT = "music.youtube.com/watch?v=KrbGBz8MlXo";
-  const PLACEHOLDER = "YouTube, YouTube Music, or Spotify";
-  const CIRC = 2 * Math.PI * 19; // matches Platter.tsx's geometry
-  const SIZE_MB = 61.0;
-  const PEER = "demo"; // made up, and short so the line fits a phone
-
-  // Cue sheet, in seconds. The gaps are the point: a phase that changes nothing
-  // for a beat is what makes the next change read as a step forward.
-  const T = {
-    typeStart: 0.5,
-    typeEnd: 1.9,
-    press: 2.15,
-    rowIn: 2.4,
-    found: 3.9,
-    dlStart: 4.7,
-    dlEnd: 9.5,
-    verify: 10.1,
-    check1: 10.9,
-    check2: 11.4,
-    done: 12.1,
-    fadeOut: 15.2,
-    loop: 16.2,
-  };
-
-  // Written through a cache because these are strings: reassigning identical
-  // text every frame would dirty layout 60 times a second for no visible change.
-  const last = {};
-  const put = (node, key, value) => {
-    if (last[key] === value) return;
-    last[key] = value;
-    node.textContent = value;
-  };
-  const toggle = (node, cls, on) => node.classList.toggle(cls, on);
-
-  const clamp01 = (n) => (n < 0 ? 0 : n > 1 ? 1 : n);
-  // Between two cues, 0 → 1 on the app's own easing curve.
-  const ramp = (t, from, to) => clamp01((t - from) / (to - from));
-
-  let speed = 0;
-  let prevDone = 0;
-  let prevT = 0;
-
-  const render = (t) => {
-    const typing = t >= T.typeStart && t < T.press;
-    const typed = Math.round(ramp(t, T.typeStart, T.typeEnd) * URL_TEXT.length);
-    // Before the first keystroke the field shows its placeholder; after the
-    // submit it is empty again, the way the real one clears itself.
-    const empty = t >= T.press;
-    put(
-      urlText,
-      "url",
-      empty ? "" : typed === 0 ? PLACEHOLDER : URL_TEXT.slice(0, typed),
-    );
-    toggle(urlText, "placeholder", !empty && typed === 0);
-    toggle(appDemo, "typing", typing);
-    toggle(appDemo, "pressing", t >= T.press && t < T.press + 0.18);
-
-    // The row arrives on a short rise and leaves on a plain fade. The card it
-    // sits in fades with it, because an empty bordered box waiting for content
-    // reads as a bug rather than as an app that has nothing to show yet.
-    const rowIn = ramp(t, T.rowIn, T.rowIn + 0.45);
-    const rowOut = 1 - ramp(t, T.fadeOut, T.fadeOut + 0.6);
-    group.style.opacity = String(rowIn * rowOut);
-    row.style.transform = `translateY(${((1 - rowIn) * 6).toFixed(2)}px)`;
-
-    artImg.style.opacity = String(ramp(t, T.found, T.found + 0.45));
-
-    const phase =
-      t >= T.done
-        ? "done"
-        : t >= T.verify
-          ? "verify"
-          : t >= T.dlStart
-            ? "download"
-            : t >= T.found
-              ? "found"
-              : "search";
-
-    put(
-      statusText,
-      "status",
-      {
-        search: "Looking it up on Deezer",
-        found: "Downloading the file from Soulseek",
-        download: "Downloading the file from Soulseek",
-        verify: "Checking the audio is genuine and that it is the right recording",
-        done: "FLAC 16/44.1 · via Soulseek",
-      }[phase],
-    );
-
-    const stage = { search: 0, found: 1, download: 1, verify: 2, done: 4 }[phase];
-    steps.forEach((step, i) => {
-      toggle(step, "done", i < stage);
-      toggle(step, "current", i === stage);
-    });
-
-    // Progress: decelerating, with a little speed jitter that fades out as the
-    // transfer settles. A perfectly linear sweep is the tell that it is a fake.
-    const s = ramp(t, T.dlStart, T.dlEnd);
-    const pct =
-      phase === "download"
-        ? clamp01(
-            1 - Math.pow(1 - s, 1.75) + Math.sin(s * 11.3) * 0.014 * (1 - s),
-          ) * 100
-        : null;
-    const showPlatter = t >= T.rowIn && t < T.done;
-    platter.style.opacity = String(showPlatter ? 1 : 0);
-    toggle(appDemo, "waiting", pct === null);
-
-    const swept = pct === null ? CIRC * 0.22 : (CIRC * pct) / 100;
-    arc.setAttribute("stroke-dasharray", `${swept.toFixed(2)} ${CIRC.toFixed(2)}`);
-    spindle.style.opacity = pct === null ? "0.5" : "0";
-    put(pctText, "pct", pct === null ? "" : String(Math.round(pct)));
-
-    // Speed is read off the counter rather than invented, so the number and the
-    // arc always tell the same story. Scaled down because the demo compresses a
-    // real transfer into five seconds, and the unscaled rate that falls out of
-    // that is about 13 MB/s - a figure no one should read off a marketing page.
-    const doneMb = ((pct ?? 0) / 100) * SIZE_MB;
-    const dt = t - prevT;
-    if (dt > 0 && dt < 0.2 && phase === "download") {
-      const instant = ((doneMb - prevDone) / dt) * 0.51;
-      speed = speed ? speed + (instant - speed) * 0.08 : instant;
-    }
-    prevDone = doneMb;
-    prevT = t;
-
-    put(
-      xferText,
-      "xfer",
-      phase === "found"
-        ? "Connecting to a peer…"
-        : phase === "download"
-          ? `${doneMb.toFixed(1)} MB of ${SIZE_MB.toFixed(1)} MB from ${PEER}${speed >= 0.05 ? ` · ${speed.toFixed(1)} MB/s` : ""}`
-          : "",
-    );
-
-    [T.check1, T.check2].forEach((cue, i) => {
-      const p = ramp(t, cue, cue + 0.35);
-      checks[i].style.opacity = String(p);
-      checks[i].style.transform = `translateY(${((1 - p) * 3).toFixed(2)}px)`;
-    });
-
-    const v = ramp(t, T.done, T.done + 0.35);
-    verified.style.opacity = String(v);
-    verified.style.transform = `translateY(${((1 - v) * 2).toFixed(2)}px)`;
-  };
-
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    // The site's reduced-motion rules already kill every CSS animation in here.
-    // This loop is the only moving part left, so it renders the finished state
-    // once instead: the same information, arrived at rather than performed.
-    render(T.done + 1);
-  } else {
-    let start = null;
-    let running = false;
-    let frame = 0;
-    const tick = (now) => {
-      if (!running) return;
-      if (start === null) start = now;
-      render(((now - start) / 1000) % T.loop);
-      frame = requestAnimationFrame(tick);
-    };
-    // Like the hero waveform, this loop only runs while the demo is on screen.
-    new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting === running) return;
-        running = entry.isIntersecting;
-        if (running) {
-          start = null;
-          prevT = 0;
-          frame = requestAnimationFrame(tick);
-        } else {
-          cancelAnimationFrame(frame);
-        }
-      },
-      { threshold: 0.15 },
-    ).observe(appDemo);
-    render(0);
-  }
-}
-
-// The album variant. Same recreation one link further on: an album or playlist
-// link queues every track at once, so the rows run the same state machine
-// staggered in time rather than each carrying its own cue sheet. Nine tracks
-// are queued and three are shown, which is what a list scrolled to the top
-// looks like; the counter and the bar cover all nine. The third track's first copy
-// does not pass the lossless check, so Flackey connects to the next person who has
-// it - the one thing a batch shows that a single track cannot.
+// The playlist demo. Every value below is interpolated per frame rather than
+// stepped between a handful of states, which is what keeps it from reading as a
+// recording of a few screenshots. An album or playlist link queues every track
+// at once, so the rows run one state machine staggered in time rather than each
+// carrying its own cue sheet. Nine tracks are queued and three are shown, which
+// is what a list scrolled to the top looks like; the counter and the bar cover
+// all nine. The third track's first copy does not pass the lossless check, so
+// Flackey connects to the next person who has it. The status lines are the app's
+// own words, from web/src/presentation.ts.
 const plDemo = document.querySelector("#playlist-demo");
 if (plDemo) {
   const urlText = plDemo.querySelector(".ad-url");
@@ -565,9 +370,9 @@ if (plDemo) {
     setStyle(row, `o${i}`, "opacity", String(rowIn));
     setStyle(row, `y${i}`, "transform", `translateY(${((1 - rowIn) * 5).toFixed(2)}px)`);
 
-    // Every row is the same record, so they share the single-track demo's
-    // sleeve. It arrives when the track is identified, which for a rejected
-    // copy is the lossy one rather than the lossless one that replaces it.
+    // Every row is the same record, so they share one sleeve. It arrives when the
+    // track is identified, which for a rejected copy is the lossy one rather than
+    // the lossless one that replaces it.
     const artAt = track.reject ? c.lossy : c.found;
     setStyle(
       row.querySelector(".ad-art img"),
@@ -577,8 +382,8 @@ if (plDemo) {
     );
 
     const s = ramp(lt, c.dlStart, c.dlEnd);
-    // Same decelerating curve as the single-track demo, so both read as the
-    // same app rather than as two different fakes.
+    // Decelerating, with a little jitter that fades out as the transfer settles.
+    // A perfectly linear sweep is the tell that it is a fake.
     const pct =
       phase === "download"
         ? clamp01(1 - Math.pow(1 - s, 1.75) + Math.sin(s * 11.3 + i) * 0.014 * (1 - s)) * 100
@@ -745,7 +550,7 @@ if (chooseDemo) {
 // evidence: the top end once the fill has reached as high as it will go, the
 // compression fingerprint once the loupe has read its patch. While a check is
 // being made its row spins and its region on the picture is outlined in the
-// same yellow. The verdict lands only after both rows have resolved. While
+// same blue. The verdict lands only after both rows have resolved. While
 // in view it loops on its own, real then fake then real, holding each verdict
 // for a moment; a chip jumps straight to that file and the loop goes on from
 // there. Everything is drawn from one
@@ -790,7 +595,7 @@ if (inspect) {
     keep: 5.6,
     end: 6.05,
   };
-  const SCAN = "255,214,10"; // the yellow that ties a row to its region
+  const SCAN = "69,161,255"; // the page's live blue: it ties a row to its region
   const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
   const span = (t, a, b) => clamp01((t - a) / (b - a));
   const outCubic = (x) => 1 - Math.pow(1 - x, 3);
@@ -798,14 +603,14 @@ if (inspect) {
   const outBack = (x) => 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2);
   const lerp = (a, b, f) => a + (b - a) * f;
 
-  // ---- Colour: dark ground through the site's blue to white ----
+  // ---- Colour: the record's own, from black vinyl through silver to the lamp ----
   const RAMP = [
-    [0.0, [6, 8, 14]],
-    [0.25, [11, 42, 94]],
-    [0.5, [10, 92, 196]],
-    [0.72, [47, 168, 255]],
-    [0.88, [159, 224, 255]],
-    [1.0, [255, 255, 255]],
+    [0.0, [7, 7, 7]],
+    [0.25, [31, 34, 41]],
+    [0.5, [88, 95, 108]],
+    [0.72, [172, 171, 172]],
+    [0.88, [218, 203, 183]],
+    [1.0, [244, 235, 221]],
   ];
   const LUT = new Uint8Array(256 * 3);
   for (let i = 0; i < 256; i++) {
@@ -971,9 +776,9 @@ if (inspect) {
       const scale = H * 0.3 * (1 - sink);
       const step = 4 * dpr;
       ctx.save();
-      ctx.shadowColor = "rgba(40,150,255,0.9)";
-      ctx.shadowBlur = 14 * dpr;
-      ctx.fillStyle = `rgba(150,210,255,${0.95 * (1 - sink * 0.7)})`;
+      ctx.shadowColor = "rgba(255,217,174,0.7)";
+      ctx.shadowBlur = 12 * dpr;
+      ctx.fillStyle = `rgba(250,240,228,${0.95 * (1 - sink * 0.7)})`;
       for (let x = 0; x < reach; x += step) {
         const a = amp[Math.min(amp.length - 1, Math.round(x / dpr))] || 0;
         // the leading edge grows in rather than appearing at full height
@@ -1014,9 +819,9 @@ if (inspect) {
       const frontAlpha = 0.85 * (1 - settle);
       if (frontAlpha > 0.01) {
         ctx.save();
-        ctx.strokeStyle = `rgba(175,225,255,${frontAlpha})`;
+        ctx.strokeStyle = `rgba(255,240,220,${frontAlpha})`;
         ctx.lineWidth = 1.5 * dpr;
-        ctx.shadowColor = "rgba(40,150,255,1)";
+        ctx.shadowColor = "rgba(255,205,150,1)";
         ctx.shadowBlur = 16 * dpr;
         ctx.beginPath();
         tops.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
@@ -1036,7 +841,7 @@ if (inspect) {
           if (t < hitT) continue;
           const k = Math.exp(-(t - hitT) * 4.5);
           if (k < 0.02) continue;
-          ctx.fillStyle = `rgba(220,240,255,${0.9 * k})`;
+          ctx.fillStyle = `rgba(255,246,234,${0.9 * k})`;
           ctx.fillRect(x, ceilY - 1.5 * dpr, step, 3 * dpr);
         }
         ctx.restore();
@@ -1122,7 +927,7 @@ if (inspect) {
           const on = outBack(span(t, T.grid + (i + j) * 0.035, T.grid + (i + j) * 0.035 + 0.28));
           v = lerp(v, 0.9, clamp01(on));
           if (on > 0) {
-            ctx.shadowColor = "rgba(60,160,255,0.9)";
+            ctx.shadowColor = "rgba(255,214,168,0.9)";
             ctx.shadowBlur = 10 * dpr * clamp01(on);
           }
         }
@@ -1146,14 +951,14 @@ if (inspect) {
     }
     ctx.restore();
 
-    // Rim: yellow while row 2 is being checked, like the row's spinner
+    // Rim: blue while row 2 is being checked, like the row's spinner
     const hot = clamp01(span(t, T.act2, T.act2 + 0.3)) * (1 - span(t, T.row2, T.row2 + 0.35));
     ctx.save();
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.strokeStyle = hot > 0.01 ? `rgba(${SCAN},${lerp(0.85, 1, hot)})` : "rgba(220,238,255,0.85)";
+    ctx.strokeStyle = hot > 0.01 ? `rgba(${SCAN},${lerp(0.85, 1, hot)})` : "rgba(250,242,232,0.85)";
     ctx.lineWidth = lerp(1.5, 2.2, hot) * dpr;
-    ctx.shadowColor = hot > 0.01 ? `rgba(${SCAN},${0.7 * hot})` : "rgba(60,160,255,0.8)";
+    ctx.shadowColor = hot > 0.01 ? `rgba(${SCAN},${0.7 * hot})` : "rgba(255,214,168,0.55)";
     ctx.shadowBlur = 14 * dpr;
     ctx.stroke();
     ctx.restore();
@@ -1300,9 +1105,8 @@ if (inspect) {
   }
 }
 
-// Scroll reveal for the lossless check's numbered points and verdict cards: each
-// group fades up in a short stagger (--i in the markup). Skipped entirely under
-// reduced motion, which leaves them where they are.
+// The lossless check's three verdicts light up one after another (--i in the markup).
+// Skipped entirely under reduced motion, which leaves them lit.
 const reveals = document.querySelectorAll("[data-reveal]");
 if (
   reveals.length &&
@@ -1321,6 +1125,40 @@ if (
     { threshold: 0.2, rootMargin: "0px 0px -8% 0px" },
   );
   reveals.forEach((el) => io.observe(el));
+}
+
+// The lamp comes up on headings and app windows as they enter. They start dim, never
+// hidden, and only those still below the fold wait for it.
+if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches && "IntersectionObserver" in window) {
+  const arrive = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        target.classList.add("lit");
+        arrive.unobserve(target);
+        setTimeout(() => target.classList.remove("dusk", "lit"), 1200);
+      }
+    },
+    { threshold: 0.15 },
+  );
+  for (const node of document.querySelectorAll("main h2:not(.eyebrow), .preview-card h3, .check-head h3, .app-demo, .ix-stage")) {
+    if (node.getBoundingClientRect().top < innerHeight) continue;
+    node.style.setProperty("--after", getComputedStyle(node).marginBottom);
+    node.classList.add("dusk");
+    arrive.observe(node);
+  }
+}
+
+// CSS animations inside the demos stand still while they are off screen; the scripted
+// ones above stop themselves.
+if ("IntersectionObserver" in window) {
+  const offstage = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries)
+      target.classList.toggle("offstage", !isIntersecting);
+  });
+  document
+    .querySelectorAll(".app-demo, .inspect, .eq-bars")
+    .forEach((node) => offstage.observe(node));
 }
 
 // "How it works, in detail": slide the body open and shut instead of the
@@ -1360,7 +1198,7 @@ if (deep && deep.animate && !window.matchMedia("(prefers-reduced-motion: reduce)
   });
 }
 
-// Ambient sound-wave motifs: a track waveform under the hero, and a small
+// Ambient sound-wave motifs: a track waveform under the opening, and a small
 // pulsing EQ meter next to "How we verify audio". Purely decorative (aria-hidden).
 const eqBars = document.querySelector("#eq-bars");
 if (eqBars) {
@@ -1381,9 +1219,6 @@ if (trackWave) {
     "(prefers-reduced-motion: reduce)",
   ).matches;
   const ctx = trackWave.getContext("2d");
-  const wave = getComputedStyle(document.documentElement)
-    .getPropertyValue("--wave")
-    .trim();
   const sweepSeconds = 40;
   let width = 0;
   let height = 0;
@@ -1412,14 +1247,13 @@ if (trackWave) {
 
   const render = (playhead) => {
     ctx.clearRect(0, 0, width, height);
+    const played = "rgba(244, 242, 238, 0.85)";
+    const ahead = "rgba(244, 242, 238, 0.24)";
     const gap = width / heights.length;
     const barWidth = Math.max(1.5, gap * 0.5);
     heights.forEach((v, i) => {
       const barHeight = v * height;
-      ctx.fillStyle =
-        i / heights.length < playhead
-          ? `rgba(${wave}, 0.7)`
-          : "rgba(16, 17, 22, 0.12)";
+      ctx.fillStyle = i / heights.length < playhead ? played : ahead;
       ctx.beginPath();
       ctx.roundRect(
         i * gap,
@@ -1430,6 +1264,8 @@ if (trackWave) {
       );
       ctx.fill();
     });
+    ctx.fillStyle = "#45a1ff";
+    ctx.fillRect(Math.round(playhead * width) - 1, 0, 2, height);
   };
 
   let running = false;
