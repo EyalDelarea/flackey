@@ -31,10 +31,12 @@ time you open it. What to do depends on your version of macOS:
   click **Open** again.
 
 Do this only for an installer you downloaded from the releases page above. To check you have the real file,
-compare its checksum with the `Flackey.pkg.sha256` file next to it on the release:
+compare its checksum with the file next to it on the release: `Flackey.pkg.sha256`, or
+`Flackey-Intel.pkg.sha256` on an Intel Mac.
 
 ```
-shasum -a 256 Flackey.pkg
+shasum -a 256 Flackey.pkg        # Apple Silicon
+shasum -a 256 Flackey-Intel.pkg  # Intel
 ```
 
 ## First run
