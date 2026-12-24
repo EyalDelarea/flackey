@@ -268,6 +268,172 @@ if (filmVideo) {
   }
 }
 
+// The four "Recently added" cards. Each acts its feature out in the app's own words
+// (web/src/components: BatchFinished, NewSinceImportCard, WaitingShelf, RequestRow) and
+// rests on its last step. A story is a list of steps, [seconds from its start, the
+// names of what is on show, and for some a number or a line that changes]; site.css
+// draws the way from one step to the next. One card moves at a time: in a row they take
+// turns from left to right, in a single column the one nearest the middle of the screen
+// plays. Like the demos below, they repeat while in view, and start over after leaving it.
+const wnGrid = document.querySelector(".wn-grid");
+if (wnGrid && "IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  const looked = (h) => `looked ${h} h ago · ${h < 6 ? `next look in ${6 - h} h` : "looking again now"}`;
+  const STORIES = [
+    [
+      [0, "missing ask"],
+      [1.3, "missing ask press"],
+      [1.5, "missing busy"],
+      [2.3, "getting"],
+      [4.1, "complete"],
+    ],
+    [
+      [0, "new ask", 8],
+      [0.7, "new ask", 9],
+      [1.1, "new ask", 10],
+      [1.5, "new ask", 11],
+      [1.9, "new ask", 12],
+      [3.1, "new ask press", 12],
+      [3.3, "new busy", 12],
+      [4.0, "clear", 12],
+    ],
+    [
+      [0, "waiting", 1],
+      [1.1, "waiting", 2],
+      [1.6, "waiting", 3],
+      [2.1, "waiting", 4],
+      [2.6, "waiting", 5],
+      [3.1, "waiting", 6],
+      [4.1, "getting", 6],
+      [5.9, "found", 6],
+    ],
+    [
+      [0, "offer ask"],
+      [1.3, "offer ask press"],
+      [1.5, "offer busy"],
+      [3.3, "swapped"],
+    ],
+  ];
+  const REST = 1.3; // on the last step, before the next card's turn
+  const LAST_REST = 3; // and once every card has had one
+  const cards = [...wnGrid.querySelectorAll(".wn-panel")].map((panel, i) => ({
+    panel,
+    story: STORIES[i],
+    parts: [...panel.querySelectorAll("[data-on]")],
+    count: panel.querySelector(".wn-count"),
+    sleeves: [...panel.querySelectorAll(".wn-sleeves i")],
+    look: panel.querySelector(".wn-look"),
+    step: -1,
+    t: 0,
+    seen: false,
+  }));
+
+  const show = (card, step) => {
+    if (step === card.step) return;
+    card.step = step;
+    const [, names, n] = card.story[step];
+    card.panel.dataset.step = names;
+    for (const part of card.parts)
+      part.classList.toggle("show", part.dataset.on.split(" ").some((name) => names.split(" ").includes(name)));
+    if (card.count) {
+      card.count.textContent = `${n} new tracks for Rekordbox`;
+      card.sleeves.forEach((sleeve, i) => sleeve.classList.toggle("due", i >= n));
+    }
+    if (card.look) card.look.textContent = looked(n);
+  };
+  const rewind = (card) => {
+    card.t = 0;
+    show(card, 0);
+  };
+  cards.forEach((card) => {
+    card.sleeves.forEach((sleeve, i) => sleeve.style.setProperty("--n", i));
+    rewind(card);
+  });
+
+  let live = null;
+  let frame = 0;
+  let last = 0;
+  const column = () => cards[0].panel.offsetLeft === cards[1].panel.offsetLeft;
+  const setLive = (card) => {
+    if (card === live) return;
+    live?.panel.classList.remove("playing");
+    live = card;
+    live?.panel.classList.add("playing");
+    if (live && live.step === live.story.length - 1) rewind(live);
+  };
+  const offCentre = ({ panel }) => {
+    const r = panel.getBoundingClientRect();
+    return Math.abs((r.top + r.bottom) / 2 - innerHeight / 2);
+  };
+  // In a column: keep to the card that is playing until another is clearly nearer.
+  const nearest = () => {
+    const near = cards.filter((c) => c.seen).sort((a, b) => offCentre(a) - offCentre(b))[0];
+    return live?.seen && near && offCentre(live) < offCentre(near) + 40 ? live : near;
+  };
+  const after = (card) => {
+    const from = cards.indexOf(card);
+    for (let k = 1; k <= cards.length; k++) {
+      const next = cards[(from + k) % cards.length];
+      if (next.seen) return next;
+    }
+    return null;
+  };
+
+  const tick = (now) => {
+    // A hidden tab gets no frames; coming back to one must not skip ahead.
+    const dt = Math.min(now - last, 100) / 1000;
+    last = now;
+    live.t += dt;
+    const { story, t } = live;
+    let step = story.length - 1;
+    while (t < story[step][0]) step--;
+    show(live, step);
+    const next = after(live);
+    const over = cards.indexOf(next) <= cards.indexOf(live);
+    if (t > story[story.length - 1][0] + (over ? LAST_REST : REST)) {
+      if (next === live || column()) rewind(live);
+      else setLive(next);
+    }
+    frame = requestAnimationFrame(tick);
+  };
+  const cast = () => {
+    if (!cards.some((c) => c.seen)) setLive(null);
+    else if (column()) setLive(nearest());
+    else if (!live?.seen) setLive(live ? after(live) : cards.find((c) => c.seen));
+    if (live && !frame) {
+      last = performance.now();
+      frame = requestAnimationFrame(tick);
+    } else if (!live) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
+  };
+  const watch = new IntersectionObserver(
+    (entries) => {
+      for (const { target, intersectionRatio } of entries) {
+        const card = cards.find((c) => c.panel === target);
+        card.seen = intersectionRatio >= 0.7;
+        if (intersectionRatio === 0) rewind(card);
+      }
+      cast();
+    },
+    { threshold: [0, 0.7] },
+  );
+  cards.forEach((card) => watch.observe(card.panel));
+  let asked = false;
+  addEventListener(
+    "scroll",
+    () => {
+      if (!live || asked || !column()) return;
+      asked = true;
+      requestAnimationFrame(() => {
+        asked = false;
+        cast();
+      });
+    },
+    { passive: true },
+  );
+}
+
 // The playlist demo. Every value below is interpolated per frame rather than
 // stepped between a handful of states, which is what keeps it from reading as a
 // recording of a few screenshots. An album or playlist link queues every track

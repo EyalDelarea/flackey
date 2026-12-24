@@ -127,9 +127,12 @@
           good copy.
         </p>
       </section>
-      <!-- Four recent features, never bug fixes. Each tile carries a small
-           drawing of the app's own control rather than a screenshot, like the
-           demos below it. The drawings are decorative; the text says it all. -->
+      <!-- Four recent features, never bug fixes. Each card acts its feature out in the
+           app's own words and controls (web/src), a step at a time; site.js moves the
+           steps on, one card after another. What carries data-on is shown only during
+           the steps it names. The markup shows each card's first step, which is also
+           what reduced motion and no script get. The drawings are decorative and hidden
+           from assistive tech in full; the text under each says it all. -->
       <section class="whats-new wrap" id="whats-new" aria-labelledby="whats-new-title">
         <div class="wn-head">
           <p class="eyebrow">What’s new</p>
@@ -138,10 +141,29 @@
         <ul class="wn-grid">
           <li class="wn-card">
             <div class="wn-art" aria-hidden="true">
-              <div class="wn-finish">
-                <span class="wn-finish-title"><span class="wn-finish-mark"></span>Warm-up finished</span>
-                <span class="wn-finish-sum">9 of 10 tracks filed · 1 missing</span>
-                <span class="wn-finish-row"><span class="wn-finish-retry">Retry the missing one</span></span>
+              <div class="wn-panel wn-finish" data-step="missing ask">
+                <div class="wn-line wn-title">
+                  <svg class="wn-mark" viewBox="0 0 20 20">
+                    <circle class="wn-mark-fill" cx="10" cy="10" r="9" />
+                    <circle class="wn-mark-track" cx="10" cy="10" r="8" />
+                    <circle class="wn-mark-arc" cx="10" cy="10" r="8" pathLength="1" />
+                    <path class="wn-mark-check" d="m5.6 10.4 3 3 5.8-6.4" />
+                  </svg>
+                  <span>Warm-up<span data-on="missing complete" class="show"> finished</span></span>
+                </div>
+                <div class="wn-line wn-sub">
+                  <span data-on="missing" class="show">9 of 10 tracks filed · 1 missing</span>
+                  <span data-on="getting">10 tracks · 90% filed</span>
+                  <span data-on="complete">10 of 10 tracks filed · nothing missing</span>
+                </div>
+                <div class="wn-line wn-track">Paper Boats – Undertow</div>
+                <div class="wn-line wn-foot">
+                  <span data-on="missing" class="wn-btn show"
+                    ><span data-on="ask" class="show">Retry the missing one</span><span data-on="busy">Retrying…</span></span
+                  >
+                  <span data-on="getting">Downloading the file from Soulseek</span>
+                  <span data-on="complete"><svg class="wn-tick" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>FLAC 16/44.1 · via Soulseek</span>
+                </div>
               </div>
             </div>
             <span class="wn-tag">v0.8.0</span>
@@ -150,9 +172,19 @@
           </li>
           <li class="wn-card">
             <div class="wn-art" aria-hidden="true">
-              <div class="wn-rb">
-                <span class="wn-rb-title">12 new tracks for Rekordbox</span>
-                <span class="wn-rb-btn">I’ve imported these</span>
+              <div class="wn-panel wn-rb" data-step="new ask">
+                <div class="wn-line wn-title">
+                  <svg class="wn-list" viewBox="0 0 24 24"><path d="M4 7h12M4 12h12M4 17h7M17 17.5a2.5 2.5 0 1 0 2.5-2.5V8l3-1" /></svg>
+                  <span data-on="new" class="show wn-count">12 new tracks for Rekordbox</span>
+                  <span data-on="clear">Nothing new for Rekordbox</span>
+                </div>
+                <div class="wn-line wn-sleeves"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                <div class="wn-line wn-nothing" data-on="clear">Nothing new since your last import. Tracks you download collect here until you import them.</div>
+                <div class="wn-line wn-foot">
+                  <span data-on="new" class="wn-btn wn-btn-blue show"
+                    ><span data-on="ask" class="show">I’ve imported these</span><span data-on="busy">Saving…</span></span
+                  >
+                </div>
               </div>
             </div>
             <span class="wn-tag">v0.8.0</span>
@@ -161,10 +193,29 @@
           </li>
           <li class="wn-card">
             <div class="wn-art" aria-hidden="true">
-              <div class="wn-wait">
-                <span class="wn-wait-title"><span class="wn-wait-ring"></span>Waiting for a copy · 1</span>
-                <span>Night Signals – Tidal</span>
-                <span class="wn-wait-next">next look in 6 h</span>
+              <div class="wn-panel wn-wait" data-step="waiting">
+                <div class="wn-line wn-title">
+                  <svg class="wn-mark" viewBox="0 0 20 20">
+                    <circle class="wn-mark-fill" cx="10" cy="10" r="9" />
+                    <circle class="wn-mark-track" cx="10" cy="10" r="8" />
+                    <circle class="wn-mark-arc" cx="10" cy="10" r="8" pathLength="1" />
+                    <path class="wn-mark-check" d="m5.6 10.4 3 3 5.8-6.4" />
+                  </svg>
+                  <span data-on="waiting" class="show">Waiting for a copy · 1</span>
+                  <span data-on="getting">Night Signals – Tidal</span>
+                  <span data-on="found" class="wn-wrap">Flackey found a track you were waiting for</span>
+                </div>
+                <div class="wn-line wn-track">
+                  <span data-on="waiting" class="show">Night Signals – Tidal</span>
+                  <span data-on="getting">Downloading the file from Soulseek</span>
+                </div>
+                <div class="wn-line wn-sub">
+                  <span data-on="waiting" class="show wn-look">looked 2 h ago · next look in 4 h</span>
+                  <span data-on="found" class="wn-wrap">Night Signals – Tidal is in your library now.</span>
+                </div>
+                <div class="wn-line wn-foot">
+                  <span data-on="waiting" class="show">Soulseek found no copies of this track</span>
+                </div>
               </div>
             </div>
             <span class="wn-tag">v0.8.0</span>
@@ -173,9 +224,30 @@
           </li>
           <li class="wn-card">
             <div class="wn-art" aria-hidden="true">
-              <div class="wn-ext">
-                <span class="wn-ext-note">Extended mix available <b>(6:40)</b></span>
-                <span class="wn-ext-btns"><span class="wn-ext-keep">Keep this</span><span class="wn-ext-get">Get extended</span></span>
+              <div class="wn-panel wn-ext" data-step="offer ask">
+                <div class="wn-line wn-title">
+                  <img src="img/walkthrough-cover.jpg" alt="" width="240" height="240" loading="lazy" decoding="async" />
+                  <span>Kite – Low Sun</span>
+                  <span class="wn-version"
+                    ><span data-on="offer" class="show">(Radio Edit)</span><span data-on="swapped">(Extended Mix)</span></span
+                  >
+                </div>
+                <div class="wn-line wn-wave"><i></i><i></i></div>
+                <div class="wn-line wn-offer">
+                  <span data-on="offer" class="show"
+                    ><svg class="wn-extend" viewBox="0 0 24 24"><path d="M3.5 12h17M7 8.5 3.5 12 7 15.5M17 8.5l3.5 3.5-3.5 3.5" /></svg>Extended mix available (6:40)</span
+                  >
+                  <span data-on="swapped">Swapped in for the Radio Edit.</span>
+                </div>
+                <div class="wn-line wn-foot">
+                  <span data-on="offer" class="wn-answers show"
+                    ><span class="wn-keep">Keep this</span
+                    ><span class="wn-btn"
+                      ><span data-on="ask" class="show">Get extended</span><span data-on="busy">Getting…</span></span
+                    ></span
+                  >
+                  <span data-on="swapped"><svg class="wn-tick" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>FLAC 16/44.1 · via Soulseek</span>
+                </div>
               </div>
             </div>
             <span class="wn-tag">v0.5.0</span>

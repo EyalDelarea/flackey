@@ -706,11 +706,11 @@ html:not(.has-record) .opening-shot::after {
   gap: 48px clamp(20px, 2.4vw, 36px);
 }
 .wn-art {
-  display: grid;
-  align-items: end;
-  height: 122px;
+  container-type: inline-size;
+  height: 138px;
   margin-bottom: 24px;
   font-size: 13px;
+  line-height: 18px;
   color: var(--ad-text);
   user-select: none;
 }
@@ -734,85 +734,345 @@ html:not(.has-record) .opening-shot::after {
   line-height: 1.5;
 }
 /* The app's group: its real dark surface and hairline (web/src/theme.css), plus the
-   lamp catching the top edge. */
-.wn-finish,
-.wn-rb,
-.wn-wait,
-.wn-ext {
-  display: grid;
-  gap: 7px;
-  padding: 13px 14px 14px;
+   lamp catching the top edge. Every card is one height with its lines at fixed places,
+   so nothing in or under it moves over while its story plays. */
+.wn-panel {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden;
   border-radius: 10px;
   background: var(--ad-group);
   box-shadow:
     inset 0 0 0 0.5px var(--ad-group-border),
     inset 0 1px 0 rgba(255, 236, 214, 0.2);
 }
-.wn-finish-title,
-.wn-wait-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-}
-.wn-finish-mark {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--ad-orange);
-  flex: none;
-}
-.wn-finish-sum,
-.wn-wait-next {
-  color: var(--ad-secondary);
+.wn-line {
+  position: absolute;
+  left: 14px;
+  right: 12px;
+  display: grid;
+  grid-auto-flow: column;
+  justify-content: start;
+  white-space: nowrap;
   font-size: 12px;
 }
-.wn-finish-row,
-.wn-ext-btns {
-  display: flex;
+.wn-title {
+  top: 14px;
   gap: 8px;
-  margin-top: 3px;
+  grid-template-columns: 18px;
+  font-size: 13px;
+  font-weight: 600;
 }
-.wn-finish-retry,
-.wn-rb-btn,
-.wn-ext-keep,
-.wn-ext-get {
-  padding: 4px 10px;
+.wn-sub {
+  top: 38px;
+  color: var(--ad-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.wn-track {
+  top: 66px;
+}
+.wn-foot {
+  bottom: 14px;
+  align-items: center;
+  height: 24px;
+}
+/* A step's words: out quickly, in once the old ones have gone. Words that take turns
+   share one place. */
+[data-on] {
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 140ms ease-out,
+    transform 0s 140ms;
+}
+[data-on].show {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 320ms ease-out 120ms,
+    transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1) 120ms;
+}
+.wn-line > [data-on],
+.wn-btn > [data-on],
+.wn-version > [data-on] {
+  grid-row: 1;
+}
+.wn-line:not(.wn-title) > [data-on],
+.wn-btn > [data-on],
+.wn-version > [data-on] {
+  grid-column: 1;
+}
+.wn-title > [data-on] {
+  grid-column: 2;
+}
+.wn-wrap {
+  white-space: normal;
+  text-wrap: balance;
+}
+.wn-tick,
+.wn-extend {
+  width: 13px;
+  height: 13px;
+  margin: 0 5px -2px 0;
+  fill: none;
+  stroke: var(--ad-green);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* The round mark at the head of a story: orange while something is missing or waited
+   for, a blue ring while it downloads, a green check once it is in. */
+.wn-mark,
+.wn-list {
+  width: 18px;
+  height: 18px;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wn-list {
+  stroke: var(--ad-secondary);
+  stroke-width: 1.7;
+}
+.wn-mark > * {
+  transform-origin: 10px 10px;
+  transition:
+    opacity 240ms ease,
+    fill 240ms ease;
+}
+.wn-mark-fill {
+  fill: var(--ad-orange);
+}
+.wn-mark-check {
+  stroke: #fff;
+  stroke-width: 2;
+}
+.wn-mark-track,
+.wn-mark-arc {
+  opacity: 0;
+  stroke-width: 2.6;
+}
+.wn-mark-track {
+  stroke: var(--ad-platter-track);
+}
+.wn-mark-arc {
+  stroke: var(--ad-accent);
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  transform: rotate(-90deg);
+}
+[data-step~="waiting"] :is(.wn-mark-fill, .wn-mark-check),
+[data-step~="getting"] :is(.wn-mark-fill, .wn-mark-check) {
+  opacity: 0;
+}
+[data-step~="waiting"] :is(.wn-mark-track, .wn-mark-arc),
+[data-step~="getting"] :is(.wn-mark-track, .wn-mark-arc) {
+  opacity: 1;
+}
+[data-step~="waiting"] .wn-mark-arc {
+  stroke: var(--ad-orange);
+  stroke-dashoffset: 0.3;
+  animation: wn-turn 2.4s linear infinite paused;
+}
+[data-step~="waiting"].playing .wn-mark-arc {
+  animation-play-state: running;
+}
+@keyframes wn-turn {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(270deg);
+  }
+}
+[data-step~="getting"] .wn-mark-arc {
+  stroke-dashoffset: 0;
+  transition:
+    opacity 240ms ease,
+    stroke-dashoffset 1500ms cubic-bezier(0.3, 0.5, 0.4, 1) 160ms;
+}
+[data-step~="complete"] .wn-mark-fill,
+[data-step~="found"] .wn-mark-fill {
+  fill: var(--ad-green);
+}
+[data-step~="complete"] .wn-mark,
+[data-step~="found"] .wn-mark {
+  animation: wn-land 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes wn-land {
+  40% {
+    transform: scale(1.22);
+  }
+}
+/* The app's buttons, and one being pressed. */
+.wn-btn {
+  display: inline-grid;
+  justify-self: start;
+  justify-items: center;
+  padding: 3px 10px;
   border-radius: 6px;
   background: var(--ad-button);
   box-shadow: inset 0 0 0 0.5px var(--ad-button-border);
-  font-size: 12px;
   font-weight: 500;
-  white-space: nowrap;
 }
-.wn-rb {
-  gap: 13px;
-}
-.wn-rb-title {
-  font-weight: 600;
-}
-.wn-rb-btn,
-.wn-ext-get {
+.wn-btn-blue {
   background: var(--ad-accent-fill);
   box-shadow: none;
   color: #fff;
 }
-.wn-rb-btn {
-  justify-self: start;
+.wn-panel .wn-btn.show,
+.wn-answers .wn-btn {
+  transition:
+    opacity 320ms ease-out 120ms,
+    transform 160ms ease-out,
+    background-color 160ms ease-out;
 }
-.wn-wait-ring {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  border: 2px solid var(--ad-orange);
-  border-right-color: rgba(255, 159, 10, 0.25);
-  flex: none;
+.wn-panel[data-step~="press"] .wn-btn {
+  transform: scale(0.92);
+  background-color: rgba(255, 255, 255, 0.24);
 }
-.wn-ext-note {
-  color: var(--ad-link);
+.wn-panel[data-step~="press"] .wn-btn-blue {
+  background-color: #0a50b8;
 }
-.wn-ext-note b {
-  font-weight: 600;
+.wn-answers {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.wn-keep {
+  color: var(--ad-secondary);
+}
+.wn-finish .wn-track {
+  color: var(--ad-secondary);
+  transition: color 300ms ease;
+}
+.wn-finish:not([data-step~="missing"]) .wn-track {
+  color: var(--ad-text);
+}
+/* New tracks, one sleeve each. Sent to Rekordbox, they leave to the right. */
+.wn-sleeves {
+  top: 50px;
+  right: 22px;
+  grid-auto-flow: row;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  justify-content: stretch;
+}
+.wn-sleeves i {
+  width: 24px;
+  height: 24px;
+  border-radius: 3px;
+  background:
+    radial-gradient(circle at 50% 50%, #2a2a2a 0 1px, #c9c4bb 1.4px 4px, transparent 4.5px),
+    radial-gradient(circle at 50% 50%, #17171a 0 9px, transparent 9.6px),
+    linear-gradient(135deg, #8d8f95, #55575d);
+  box-shadow: -2px 0 4px rgba(0, 0, 0, 0.4);
+  filter: brightness(1);
+  transition:
+    opacity 260ms ease,
+    transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.wn-sleeves i:nth-child(3n + 2) {
+  filter: brightness(0.72);
+}
+.wn-sleeves i:nth-child(3n) {
+  filter: brightness(1.2);
+}
+.wn-sleeves i.due {
+  opacity: 0;
+  transform: translateY(-14px);
+}
+[data-step~="clear"] .wn-sleeves i {
+  opacity: 0;
+  transform: translateX(44px);
+  transition:
+    opacity 240ms ease-in calc((11 - var(--n, 0)) * 22ms),
+    transform 300ms ease-in calc((11 - var(--n, 0)) * 22ms);
+}
+.wn-nothing {
+  top: 38px;
+  display: block;
+  white-space: normal;
+  color: var(--ad-secondary);
+}
+.wn-nothing.show {
+  transition-delay: 480ms;
+}
+.wn-wait .wn-sub {
+  top: 62px;
+}
+.wn-wait .wn-track {
+  top: 40px;
+}
+.wn-wait .wn-foot {
+  color: var(--ad-secondary);
+}
+/* The same track, short and then long. */
+.wn-ext .wn-title {
+  grid-auto-columns: max-content;
+}
+.wn-ext .wn-title img {
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+}
+.wn-version {
+  display: grid;
+  margin-left: -4px;
+  color: var(--ad-secondary);
+  font-weight: 400;
+}
+.wn-wave {
+  top: 41px;
+  height: 22px;
+  grid-auto-flow: row;
+  grid-template-columns: 50% 50%;
+  justify-content: stretch;
+  background: rgba(255, 255, 255, 0.14);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 22' preserveAspectRatio='none'%3E%3Cpath d='M2 8v6M6 6v10M10 7v8M14 4v14M18 5v12M22 3v16M26 6v10M30 2v18M34 4v14M38 1v20M42 3v16M46 5v12M50 2v18M54 4v14M58 1v20M62 2v18M66 5v12M70 3v16M74 1v20M78 4v14M82 2v18M86 6v10M90 3v16M94 5v12M98 7v8M102 8v6M106 6v10M110 7v8M114 5v12M118 3v16M122 4v14M126 2v18M130 1v20M134 3v16M138 2v18M142 5v12M146 1v20M150 3v16M154 4v14M158 2v18M162 1v20M166 4v14M170 3v16M174 2v18M178 5v12M182 4v14M186 3v16M190 6v10M194 5v12M198 7v8M202 4v14M206 6v10M210 5v12M214 7v8M218 8v6M222 6v10M226 8v6M230 7v8M234 9v4M238 8v6' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 22' preserveAspectRatio='none'%3E%3Cpath d='M2 8v6M6 6v10M10 7v8M14 4v14M18 5v12M22 3v16M26 6v10M30 2v18M34 4v14M38 1v20M42 3v16M46 5v12M50 2v18M54 4v14M58 1v20M62 2v18M66 5v12M70 3v16M74 1v20M78 4v14M82 2v18M86 6v10M90 3v16M94 5v12M98 7v8M102 8v6M106 6v10M110 7v8M114 5v12M118 3v16M122 4v14M126 2v18M130 1v20M134 3v16M138 2v18M142 5v12M146 1v20M150 3v16M154 4v14M158 2v18M162 1v20M166 4v14M170 3v16M174 2v18M178 5v12M182 4v14M186 3v16M190 6v10M194 5v12M198 7v8M202 4v14M206 6v10M210 5v12M214 7v8M218 8v6M222 6v10M226 8v6M230 7v8M234 9v4M238 8v6' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+}
+.wn-wave i {
+  background: rgba(255, 255, 255, 0.6);
+}
+.wn-wave i + i {
+  transform: scaleX(0);
+  transform-origin: 0 0;
+  transition:
+    transform 240ms ease,
+    background-color 400ms ease;
+}
+[data-step~="busy"] .wn-wave i + i {
+  background: var(--ad-accent);
+  transform: none;
+  transition: transform 1500ms cubic-bezier(0.3, 0.5, 0.4, 1) 160ms;
+}
+[data-step~="swapped"] .wn-wave i + i {
+  transform: none;
+}
+.wn-offer {
+  top: 73px;
+}
+.wn-offer .wn-extend {
+  stroke: var(--ad-accent);
+  stroke-width: 1.8;
+}
+
+/* Four across on a narrow window. */
+@container (max-width: 262px) {
+  .wn-line {
+    left: 12px;
+    right: 10px;
+    font-size: 11px;
+  }
+  .wn-title {
+    gap: 6px;
+    font-size: 12px;
+  }
+  .wn-sleeves {
+    right: 24px;
+  }
 }
 
 /* ---- The demos ---- */
@@ -3158,7 +3418,6 @@ body:has(.privacy) {
     gap: 44px;
   }
   .wn-art {
-    height: auto;
     margin-bottom: 20px;
   }
   .mac-build {
