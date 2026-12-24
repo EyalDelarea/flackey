@@ -1,14 +1,17 @@
 # 🎧 Flackey
 
-**Paste a link. Get the FLAC.** Flackey is a dark, pro-audio-style desktop app
-for Mac and Windows that turns a YouTube, YouTube Music or Spotify link into a
-tagged, Rekordbox-ready track in your DJ library — automatically.
+**Flackey does the digging. You do the mixing.** Paste a YouTube or Spotify
+link and Flackey hunts down the track, checks that a lossless file really is
+lossless, and files it in your library, tagged and ready for Rekordbox.
 
-Paste the link into the app; a worker running on your computer matches the track
-on Deezer, fetches it from Soulseek (lossless) or through a Telegram source bot
-(using your own accounts), checks it is 320 kbps or better with no sign of a lower-bitrate source, tags it from Deezer and Discogs and
-files it in your DJ Library (by default one folder per artist,
-`~/Music/DJ Library/<Artist>/`), and writes M3U8 playlists for Rekordbox import.
+It is a desktop app for Mac and Windows, and YouTube Music links work too. A
+worker running on your computer matches the track on Deezer and fetches it from
+Soulseek (lossless) or through a Telegram source bot, using your own accounts.
+It takes 320 kbps or better, refuses a file that shows clear signs of a
+lower-bitrate source, and marks a file as unverified when it can't be sure.
+Tags come from Deezer and Discogs, tracks go in your DJ Library (by default one
+folder per artist, `~/Music/DJ Library/<Artist>/`), and playlists are written as
+M3U8 for Rekordbox import.
 BPM and key are left to Rekordbox's analysis; genre and label are in the tags.
 When it finds a longer extended or club mix of a track, it offers it, and one click swaps it in.
 
