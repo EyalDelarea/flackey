@@ -133,8 +133,9 @@ automatically; in browser mode, `flackey start` prints a link with the key in it
 (`http://127.0.0.1:8765/#t=...`). Open that link, not the bare address.
 
 The first launch walks you through a short setup: pick the library folder,
-then sign in to Telegram (scan a QR code with the Telegram app, or use a
-phone number instead), then a Soulseek account. Either source can be
+choose the file format for lossless copies (AIFF, WAV or FLAC), then sign in
+to Telegram (scan a QR code with the Telegram app, or use a phone number
+instead), then a Soulseek account. Either source can be
 skipped and turned on later from Settings; with both off the app files
 nothing. A packaged build carries Flackey's own Telegram API keys; from a
 checkout, put yours in `.env` (`TELEGRAM_API_ID`, `TELEGRAM_API_HASH`) or
