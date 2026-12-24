@@ -715,6 +715,8 @@ html:not(.has-record) .opening-shot::after {
   margin: 7px 0 0;
   font-weight: 400;
   line-height: 1.4;
+  /* The film's glow falls on this one, so it is a shade lighter than the others (AA). */
+  color: #b0b2b9;
 }
 
 /* ---- What's new ----
