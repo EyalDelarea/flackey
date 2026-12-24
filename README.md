@@ -48,8 +48,8 @@ Once installed, Flackey updates itself from inside the app. Everything from
 ## ✨ See it in action
 
 <p align="center">
-  <img src="docs/img/readme/demo.gif" alt="Paste a link and watch Flackey search, download, and verify it">
-  <br><sub>Paste a link — Flackey searches, downloads, and verifies it against the source.</sub>
+  <img src="docs/img/readme/demo.gif" alt="A playlist link is pasted into Flackey; its three tracks are found, downloaded, checked and filed in the library">
+  <br><sub>Paste a link. Flackey finds each track, checks it and files it. (Sped up, with made-up tracks.)</sub>
 </p>
 
 <table>
