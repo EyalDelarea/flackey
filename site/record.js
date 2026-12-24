@@ -467,6 +467,9 @@
     const h = Math.min(4096, Math.ceil(page.length / near));
     const across = page.width / w;
     const down = page.length / h;
+    // While the page scrolls the words run a frame or two ahead of this picture, so the
+    // light is held back for some way above and below them as well.
+    const spare = page.width < 800 ? 6 : 5;
     let map = new Float32Array(w * h);
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
@@ -490,8 +493,8 @@
         if (box.width < 2) continue;
         const x0 = Math.max(0, Math.floor(box.left / across) - 4);
         const x1 = Math.min(w, Math.ceil(box.right / across) + 4);
-        const y0 = Math.max(0, Math.floor((box.top + scrollY) / down) - 4);
-        const y1 = Math.min(h, Math.ceil((box.bottom + scrollY) / down) + 4);
+        const y0 = Math.max(0, Math.floor((box.top + scrollY) / down) - spare);
+        const y1 = Math.min(h, Math.ceil((box.bottom + scrollY) / down) + spare);
         for (let y = y0; y < y1; y++)
           for (let x = x0; x < x1; x++) if (map[y * w + x] < hold) map[y * w + x] = hold;
       }
