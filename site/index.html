@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#000000" />
     <title>Flackey — From link to FLAC.</title>
     <meta
       name="description"
@@ -17,20 +17,23 @@
       content="Paste a YouTube, YouTube Music or Spotify link. Flackey finds and verifies the best-quality download available, with lossless FLAC whenever possible."
     />
     <meta property="og:url" content="https://eyaldelarea.github.io/flackey/" />
-    <meta property="og:image" content="https://eyaldelarea.github.io/flackey/img/og.jpg" />
-    <meta property="og:image:width" content="1280" />
-    <meta property="og:image:height" content="640" />
-    <meta property="og:image:alt" content="A silver Flackey vinyl record leaning on a translucent Flackey sleeve" />
+    <meta property="og:image" content="https://eyaldelarea.github.io/flackey/img/og-dark.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A black Flackey record in lamplight, with the words: Flackey does the digging. You do the mixing." />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="img/icon.png" type="image/png" sizes="256x256" />
     <link rel="icon" href="img/logo.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="img/apple-touch-icon.png" />
-    <link rel="preload" as="image" href="img/silver-vinyl-branded.webp" type="image/webp" />
+    <link rel="preload" as="image" href="img/silver-record-spin.webp" type="image/webp" />
     <link rel="stylesheet" href="site.css" />
     <script src="site.js" defer></script>
+    <script src="record.js" defer></script>
   </head>
-  <body>
+  <body class="lights-down">
     <a class="skip-link" href="#overview">Skip to content</a>
+    <!-- The record the whole page travels across (record.js). -->
+    <div class="room" aria-hidden="true"><canvas></canvas></div>
     <header class="header wrap">
       <a class="brand" href="#overview" aria-label="Flackey home"
         ><img src="img/logo.svg" width="56" height="56" alt="" /><span
@@ -39,76 +42,44 @@
       >
       <nav aria-label="Main navigation">
         <a href="#overview">Overview</a><a href="#how-it-works">How it works</a
-        ><a href="#verification">Verification</a><a href="#about">About</a
-        ><a href="#help">Help</a
+        ><a href="#about">About</a><a href="#help">Help</a
         ><a href="#release-notes">Release notes</a>
       </nav>
       <a class="button compact" href="#download">Download</a>
     </header>
     <main>
-      <section class="hero" id="overview" aria-labelledby="title">
-        <div class="hero-inner wrap">
-          <div class="intro">
-            <h1 id="title">From link<br />to FLAC.</h1>
-            <p class="lede">High-quality tracks. Ready to download.</p>
-            <div class="hero-actions">
-              <a class="button" href="#download">Download</a
-              ><a class="watch" href="#film"
-                ><span class="small-play" aria-hidden="true">▶</span>Watch the
-                film</a
-              >
-            </div>
-          </div>
-          <div class="art-stage">
-            <div class="art-static">
-              <div class="vinyl">
-                <img
-                  class="vinyl-photo"
-                  src="img/silver-vinyl-branded.webp"
-                  width="1536"
-                  height="1024"
-                  alt="A silver vinyl record emerging from a translucent Flackey sleeve"
-                  fetchpriority="high"
-                />
-                <!-- Rotate a complete circular record in the photo's perspective.
-                     The sleeve occludes the moving layer and remains stationary. -->
-                <svg
-                  class="vinyl-motion"
-                  viewBox="0 0 1536 1024"
-                  aria-hidden="true"
+      <!-- The opening shot. record.js relights this photo of the record behind the page;
+           the photo itself, darkened in CSS, is what shows without WebGL. -->
+      <section class="opening" id="overview" aria-labelledby="title">
+        <div class="opening-shot" id="opening-shot">
+          <img
+            src="img/silver-record-spin.webp"
+            width="1254"
+            height="1254"
+            alt="The Flackey record in the dark, a single lamp catching its grooves"
+            fetchpriority="high"
+          />
+        </div>
+        <div class="opening-copy wrap">
+          <div class="opening-words">
+            <h1 id="title">
+              <span>Flackey does the&nbsp;digging.</span>
+              <span>You do the&nbsp;mixing.</span>
+            </h1>
+            <div class="opening-next">
+              <p>Paste a link. Get the real file.</p>
+              <div class="opening-actions">
+                <a class="button" href="#download">Download</a
+                ><a class="watch" href="#film"
+                  ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg>Watch the film</a
                 >
-                  <defs>
-                    <clipPath id="record-exposed">
-                      <path d="M0 0H638L647 82L730 850H0Z" />
-                    </clipPath>
-                    <clipPath id="record-edge">
-                      <circle r="378" />
-                    </clipPath>
-                  </defs>
-                  <g clip-path="url(#record-exposed)">
-                    <g
-                      transform="translate(542 478) matrix(.923 0 .177 .96 0 0)"
-                    >
-                      <g clip-path="url(#record-edge)">
-                        <g class="vinyl-disc-spin">
-                          <image
-                            href="img/silver-record-spin.webp"
-                            x="-398.4"
-                            y="-398.4"
-                            width="796.8"
-                            height="796.8"
-                          />
-                        </g>
-                      </g>
-                    </g>
-                  </g>
-                </svg>
               </div>
             </div>
           </div>
         </div>
       </section>
-      <div class="track-wave wrap" aria-hidden="true">
+      <!-- The opening ends on this waveform's zero line. -->
+      <div class="track-wave" aria-hidden="true">
         <canvas id="track-wave"></canvas>
       </div>
       <!-- The product film. Muted, it plays only while on screen and never for
@@ -141,9 +112,27 @@
           </div>
         </div>
       </section>
-      <!-- Four recent features, never bug fixes. Each tile carries a small
-           drawing of the app's own control rather than a screenshot, like the
-           demos below it. The drawings are decorative; the text says it all. -->
+      <!-- The first place the page says where tracks come from, so it is also where
+           Telegram is explained: optional, the visitor's own account, MP3s only.
+           Same wording as the app's own Telegram step and Settings row. -->
+      <section class="sources wrap" id="sources" aria-labelledby="sources-title">
+        <h2 class="eyebrow" id="sources-title">Where your tracks come from</h2>
+        <p>
+          <b>Soulseek comes first.</b> It’s a network where music lovers share
+          files with each other, lossless ones included.
+        </p>
+        <p>
+          <b>Telegram is an optional backup.</b> Connect your own Telegram account
+          and Flackey can get an MP3 from Deezer through it when Soulseek has no
+          good copy.
+        </p>
+      </section>
+      <!-- Four recent features, never bug fixes. Each card acts its feature out in the
+           app's own words and controls (web/src), a step at a time; site.js moves the
+           steps on, one card after another. What carries data-on is shown only during
+           the steps it names. The markup shows each card's first step, which is also
+           what reduced motion and no script get. The drawings are decorative and hidden
+           from assistive tech in full; the text under each says it all. -->
       <section class="whats-new wrap" id="whats-new" aria-labelledby="whats-new-title">
         <div class="wn-head">
           <p class="eyebrow">What’s new</p>
@@ -152,10 +141,29 @@
         <ul class="wn-grid">
           <li class="wn-card">
             <div class="wn-art" aria-hidden="true">
-              <div class="wn-finish">
-                <span class="wn-finish-title"><span class="wn-finish-mark"></span>Warm-up finished</span>
-                <span class="wn-finish-sum">9 of 10 tracks filed · 1 missing</span>
-                <span class="wn-finish-row"><span class="wn-finish-retry">Retry the missing one</span></span>
+              <div class="wn-panel wn-finish" data-step="missing ask">
+                <div class="wn-line wn-title">
+                  <svg class="wn-mark" viewBox="0 0 20 20">
+                    <circle class="wn-mark-fill" cx="10" cy="10" r="9" />
+                    <circle class="wn-mark-track" cx="10" cy="10" r="8" />
+                    <circle class="wn-mark-arc" cx="10" cy="10" r="8" pathLength="1" />
+                    <path class="wn-mark-check" d="m5.6 10.4 3 3 5.8-6.4" />
+                  </svg>
+                  <span>Warm-up<span data-on="missing complete" class="show"> finished</span></span>
+                </div>
+                <div class="wn-line wn-sub">
+                  <span data-on="missing" class="show">9 of 10 tracks filed · 1 missing</span>
+                  <span data-on="getting">10 tracks · 90% filed</span>
+                  <span data-on="complete">10 of 10 tracks filed · nothing missing</span>
+                </div>
+                <div class="wn-line wn-track">Paper Boats – Undertow</div>
+                <div class="wn-line wn-foot">
+                  <span data-on="missing" class="wn-btn show"
+                    ><span data-on="ask" class="show">Retry the missing one</span><span data-on="busy">Retrying…</span></span
+                  >
+                  <span data-on="getting">Downloading the file from Soulseek</span>
+                  <span data-on="complete"><svg class="wn-tick" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>FLAC 16/44.1 · via Soulseek</span>
+                </div>
               </div>
             </div>
             <span class="wn-tag">v0.8.0</span>
@@ -164,9 +172,19 @@
           </li>
           <li class="wn-card">
             <div class="wn-art" aria-hidden="true">
-              <div class="wn-rb">
-                <span class="wn-rb-title">12 new tracks for Rekordbox</span>
-                <span class="wn-rb-btn">I’ve imported these</span>
+              <div class="wn-panel wn-rb" data-step="new ask">
+                <div class="wn-line wn-title">
+                  <svg class="wn-list" viewBox="0 0 24 24"><path d="M4 7h12M4 12h12M4 17h7M17 17.5a2.5 2.5 0 1 0 2.5-2.5V8l3-1" /></svg>
+                  <span data-on="new" class="show wn-count">12 new tracks for Rekordbox</span>
+                  <span data-on="clear">Nothing new for Rekordbox</span>
+                </div>
+                <div class="wn-line wn-sleeves"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                <div class="wn-line wn-nothing" data-on="clear">Nothing new since your last import. Tracks you download collect here until you import them.</div>
+                <div class="wn-line wn-foot">
+                  <span data-on="new" class="wn-btn wn-btn-blue show"
+                    ><span data-on="ask" class="show">I’ve imported these</span><span data-on="busy">Saving…</span></span
+                  >
+                </div>
               </div>
             </div>
             <span class="wn-tag">v0.8.0</span>
@@ -175,10 +193,29 @@
           </li>
           <li class="wn-card">
             <div class="wn-art" aria-hidden="true">
-              <div class="wn-wait">
-                <span class="wn-wait-title"><span class="wn-wait-ring"></span>Waiting for a copy · 1</span>
-                <span>Night Signals – Tidal</span>
-                <span class="wn-wait-next">next look in 6 h</span>
+              <div class="wn-panel wn-wait" data-step="waiting">
+                <div class="wn-line wn-title">
+                  <svg class="wn-mark" viewBox="0 0 20 20">
+                    <circle class="wn-mark-fill" cx="10" cy="10" r="9" />
+                    <circle class="wn-mark-track" cx="10" cy="10" r="8" />
+                    <circle class="wn-mark-arc" cx="10" cy="10" r="8" pathLength="1" />
+                    <path class="wn-mark-check" d="m5.6 10.4 3 3 5.8-6.4" />
+                  </svg>
+                  <span data-on="waiting" class="show">Waiting for a copy · 1</span>
+                  <span data-on="getting">Night Signals – Tidal</span>
+                  <span data-on="found" class="wn-wrap">Flackey found a track you were waiting for</span>
+                </div>
+                <div class="wn-line wn-track">
+                  <span data-on="waiting" class="show">Night Signals – Tidal</span>
+                  <span data-on="getting">Downloading the file from Soulseek</span>
+                </div>
+                <div class="wn-line wn-sub">
+                  <span data-on="waiting" class="show wn-look">looked 2 h ago · next look in 4 h</span>
+                  <span data-on="found" class="wn-wrap">Night Signals – Tidal is in your library now.</span>
+                </div>
+                <div class="wn-line wn-foot">
+                  <span data-on="waiting" class="show">Soulseek found no copies of this track</span>
+                </div>
               </div>
             </div>
             <span class="wn-tag">v0.8.0</span>
@@ -187,9 +224,30 @@
           </li>
           <li class="wn-card">
             <div class="wn-art" aria-hidden="true">
-              <div class="wn-ext">
-                <span class="wn-ext-note">Extended mix available <b>(6:40)</b></span>
-                <span class="wn-ext-btns"><span class="wn-ext-keep">Keep this</span><span class="wn-ext-get">Get extended</span></span>
+              <div class="wn-panel wn-ext" data-step="offer ask">
+                <div class="wn-line wn-title">
+                  <img src="img/walkthrough-cover.jpg" alt="" width="240" height="240" loading="lazy" decoding="async" />
+                  <span>Kite – Low Sun</span>
+                  <span class="wn-version"
+                    ><span data-on="offer" class="show">(Radio Edit)</span><span data-on="swapped">(Extended Mix)</span></span
+                  >
+                </div>
+                <div class="wn-line wn-wave"><i></i><i></i></div>
+                <div class="wn-line wn-offer">
+                  <span data-on="offer" class="show"
+                    ><svg class="wn-extend" viewBox="0 0 24 24"><path d="M3.5 12h17M7 8.5 3.5 12 7 15.5M17 8.5l3.5 3.5-3.5 3.5" /></svg>Extended mix available (6:40)</span
+                  >
+                  <span data-on="swapped">Swapped in for the Radio Edit.</span>
+                </div>
+                <div class="wn-line wn-foot">
+                  <span data-on="offer" class="wn-answers show"
+                    ><span class="wn-keep">Keep this</span
+                    ><span class="wn-btn"
+                      ><span data-on="ask" class="show">Get extended</span><span data-on="busy">Getting…</span></span
+                    ></span
+                  >
+                  <span data-on="swapped"><svg class="wn-tick" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>FLAC 16/44.1 · via Soulseek</span>
+                </div>
               </div>
             </div>
             <span class="wn-tag">v0.5.0</span>
@@ -201,74 +259,14 @@
       <section class="preview wrap" id="preview" aria-label="App showcase">
         <div class="preview-card">
           <p class="eyebrow">See it in action</p>
-          <h3>Paste a link. Get the FLAC.</h3>
-          <!-- A live recreation of the app's own download row rather than a screen
+          <h3>Paste a track, or a whole playlist from Spotify or YouTube.</h3>
+          <!-- A live recreation of the app's own download list rather than a screen
                recording: it animates at the display's refresh rate, stays sharp at
-               any size, and is driven by the same rAF loop style as the hero waveform.
+               any size, and is driven by the same rAF loop style as the opening's waveform.
                Hidden from assistive tech in full: it is an animation of an app,
-               not content, and nothing in it is read in a useful order. -->
-          <div class="app-demo" id="app-demo" aria-hidden="true">
-            <div class="ad-toolbar">
-              <div class="ad-pastebar">
-                <div class="ad-input">
-                  <span class="ad-url"></span><i class="ad-caret"></i>
-                </div>
-                <div class="ad-add">Add</div>
-              </div>
-            </div>
-            <div class="ad-body">
-              <div class="ad-group">
-                <div class="ad-row">
-                  <div class="ad-art">
-                    <img src="img/walkthrough-cover.jpg" alt="" width="240" height="240" loading="lazy" decoding="async" />
-                  </div>
-                  <div class="ad-text">
-                    <div class="ad-title">Shpongle – Star Shpongled Banner</div>
-                    <div class="ad-status"></div>
-                    <div class="ad-xfer"></div>
-                    <div class="ad-checks">
-                      <span class="ad-check"
-                        ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>Same recording
-                        <b>98.2% match</b></span
-                      ><span class="ad-check"
-                        ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>Content to
-                        <b>21.8 kHz</b></span
-                      >
-                    </div>
-                  </div>
-                  <div class="ad-stepcell">
-                    <ul class="ad-steps">
-                      <li class="ad-step"><i class="ad-mark"></i>Search</li>
-                      <li class="ad-step"><i class="ad-mark"></i>Download</li>
-                      <li class="ad-step"><i class="ad-mark"></i>Verify</li>
-                      <li class="ad-step"><i class="ad-mark"></i>Done</li>
-                    </ul>
-                  </div>
-                  <div class="ad-right">
-                    <div class="ad-platter">
-                      <svg viewBox="0 0 44 44" width="44" height="44">
-                        <circle class="ad-vinyl" cx="22" cy="22" r="17.8" />
-                        <circle class="ad-groove" cx="22" cy="22" r="14.4" fill="none" stroke-width="1" />
-                        <g transform="rotate(-90 22 22)">
-                          <circle class="ad-track" cx="22" cy="22" r="19" fill="none" stroke-width="3.2" />
-                          <circle class="ad-arc" cx="22" cy="22" r="19" fill="none" stroke-width="3.2" stroke-linecap="round" />
-                        </g>
-                        <circle class="ad-spindle" cx="22" cy="22" r="1.6" />
-                        <text class="ad-pct" x="22" y="22" dy=".355em" text-anchor="middle"></text>
-                      </svg>
-                    </div>
-                    <span class="ad-verified"
-                      ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>FLAC</span
-                    >
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <h3 class="preview-sub">Or paste a whole Playlist from Spotify or YouTube.</h3>
-          <!-- The same live recreation, one link further on: an album or
-               playlist link queues every track at once. Only the first three
-               rows are shown - the counter and the bar cover all nine, the way
+               not content, and nothing in it is read in a useful order.
+               An album or playlist link queues every track at once. Only the first
+               three rows are shown - the counter and the bar cover all nine, the way
                a list scrolled to the top would. The third track is the
                interesting one: its first copy does not pass the lossless check, so
                Flackey connects to the next person who has it. -->
@@ -436,376 +434,298 @@
           </div>
         </div>
       </section>
-      <section
-        class="details wrap"
-        id="how-it-works"
-        aria-labelledby="how-title"
-      >
-        <div class="section-heading">
-          <p class="eyebrow">How does it work</p>
-          <h2 id="how-title">Paste a link.<br />Get the best-quality track.</h2>
-        </div>
-        <ol class="steps">
-          <li>
-            <span>01</span>
-            <div>
-              <h3>Paste a link.</h3>
-              <p>Add a YouTube, YouTube Music or Spotify track or playlist.</p>
-            </div>
-          </li>
-          <li>
-            <span>02</span>
-            <div>
-              <h3>Find the best copy.</h3>
-              <p>
-                Flackey searches your connected sources for the right recording.
-              </p>
-            </div>
-          </li>
-          <li>
-            <span>03</span>
-            <div>
-              <h3>Download with confidence.</h3>
-              <p>
-                The audio is verified before you get it, with lossless FLAC
-                whenever available.
-              </p>
-              <a class="step-link" href="#verification"
-                >See how verification works <span aria-hidden="true">↓</span></a
-              >
-            </div>
-          </li>
-        </ol>
-      </section>
-      <section
-        class="verification wrap"
-        id="verification"
-        aria-labelledby="verification-title"
-      >
-        <div class="section-heading">
-          <div class="eyebrow-row">
-            <p class="eyebrow">How we verify audio</p>
-            <div class="eq-bars" id="eq-bars" aria-hidden="true"></div>
+      <!-- One section for how it works and how files are checked. The ids
+           verification and lossless-check are kept for the privacy page's menu
+           and any old links. -->
+      <section class="how" id="how-it-works" aria-labelledby="how-title">
+        <div class="how-steps wrap">
+          <div class="section-heading">
+            <p class="eyebrow">How it works</p>
+            <h2 id="how-title">From link to FLAC.</h2>
           </div>
-          <h2 id="verification-title">A FLAC label<br />isn’t proof.</h2>
-          <p class="section-intro">
-            Flackey looks inside every file before accepting it. A renamed or
-            upscaled track doesn’t pass just because its filename says FLAC.
-          </p>
+          <ol class="steps">
+            <li>
+              <span>01</span>
+              <div>
+                <h3>Paste a link.</h3>
+                <p>Add a YouTube, YouTube Music or Spotify track or playlist.</p>
+              </div>
+            </li>
+            <li>
+              <span>02</span>
+              <div>
+                <h3>Find the best copy.</h3>
+                <p>
+                  Flackey searches the sources you connected: lossless from
+                  Soulseek first, then the MP3 backup.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span>03</span>
+              <div>
+                <h3>Check the file.</h3>
+                <p>
+                  Flackey makes sure it’s the right track and version, then looks
+                  inside for signs of a fake FLAC.
+                </p>
+              </div>
+            </li>
+          </ol>
         </div>
-        <ol class="checks">
-          <li>
-            <span>01</span>
-            <div>
-              <h3>Confirm the recording.</h3>
-              <p>
-                Flackey compares the fingerprint of your link’s own audio (or a
-                30-second preview of the matched record) with the downloaded
-                file to make sure it’s the same track and version.
+        <!-- Here the camera is down in the grooves (record.js). -->
+        <div class="check" id="verification">
+          <div class="check-head wrap">
+            <div class="check-words">
+              <div class="eyebrow-row">
+                <p class="eyebrow">How we verify audio</p>
+                <div class="eq-bars" id="eq-bars" aria-hidden="true"></div>
+              </div>
+              <h3>Lossless means lossless. We&nbsp;check.</h3>
+              <p class="section-intro">
+                A FLAC label isn’t proof. A lot of “FLAC” files on file-sharing
+                networks are really MP3s someone converted and renamed. Bigger file,
+                same quality. Flackey looks inside every download before it reaches
+                your library.
               </p>
-            </div>
-          </li>
-          <li>
-            <span>02</span>
-            <div>
-              <h3>Check it’s really lossless.</h3>
-              <p>
-                Flackey listens for the signs a lossy file leaves behind, even
-                after it has been converted back to FLAC.
-              </p>
-              <a class="step-link" href="#lossless-check"
-                >How the lossless check works <span aria-hidden="true">↓</span></a
-              >
-            </div>
-          </li>
-          <li>
-            <span>03</span>
-            <div>
-              <h3>Enforce the quality floor.</h3>
-              <p>
-                MP3s below 320 kbps are passed over while Flackey looks for
-                lossless or a real 320 kbps copy. A file that fails the check is
-                flagged, not thrown out. If it sounds right to you, Keep it
-                anyway files it, marked as unverified.
-              </p>
-            </div>
-          </li>
-        </ol>
-      </section>
-      <section
-        class="lossless-check wrap"
-        id="lossless-check"
-        aria-labelledby="lossless-check-title"
-      >
-        <div class="section-heading">
-          <p class="eyebrow">The lossless check</p>
-          <h2 id="lossless-check-title">Lossless means lossless.<br />We check.</h2>
-          <p class="section-intro">
-            A lot of “FLAC” files on file-sharing networks are really MP3s
-            someone converted and renamed. Bigger file, same quality. Flackey
-            listens to every download before it reaches your library.
-          </p>
-        </div>
-        <ol class="checks">
-          <li data-reveal style="--i: 0">
-            <span>01</span>
-            <div>
-              <h3>Looks for the missing top end.</h3>
-              <p>
-                Converting to MP3 usually cuts off the highest frequencies.
-                Flackey checks that the sound reaches all the way up, like a
-                real master.
-              </p>
-            </div>
-          </li>
-          <li data-reveal style="--i: 1">
-            <span>02</span>
-            <div>
-              <h3>Looks for the compression fingerprint.</h3>
-              <p>
-                MP3, AAC and Opus each simplify sound in their own way, leaving
-                a regular pattern that survives conversion back to FLAC.
-                Flackey looks for it across the whole track, skipping any moment
-                pushed past full volume, where clipping can hide it.
-              </p>
-            </div>
-          </li>
-          <li data-reveal style="--i: 2">
-            <span>03</span>
-            <div>
-              <h3>Gives you an honest answer.</h3>
-              <p>
-                Every download gets one of three verdicts, and the app shows you
-                which one, and why.
-              </p>
-            </div>
-          </li>
-        </ol>
-        <!-- Flackey inspecting a file, as a short story that loops while in view:
-             the file drops in, its waveform unfolds into a spectrogram, a loupe
-             reads the compression grid, the two checks resolve in turn, and a verdict
-             lands. Drawn in site.js; an illustration, not a real analysis. With
-             reduced motion the finished state is shown and the chips swap it. -->
-        <div class="ix-row">
-        <figure class="inspect" id="inspect" aria-labelledby="inspect-caption">
-          <div class="ix-bar">
-            <div class="ix-files" role="group" aria-label="Pick a file to inspect">
-              <button class="ix-file" type="button" data-file="real" aria-pressed="true">
-                <span class="ix-file-name">track.flac</span>
-                <span class="ix-file-note">real</span>
-              </button>
-              <button class="ix-file" type="button" data-file="fake" aria-pressed="false">
-                <span class="ix-file-name">track.flac</span>
-                <span class="ix-file-note">actually an MP3</span>
-              </button>
             </div>
           </div>
-          <div class="ix-stage">
-            <div class="ix-scope">
-              <div class="ix-doc" aria-hidden="true">
-                <span class="ix-doc-icon">FLAC</span>
-                <span class="ix-doc-text">
-                  <b>track.flac</b>
-                  <span>44.1 kHz · 16-bit · 6:12</span>
-                </span>
+          <div class="check-body wrap">
+            <!-- Flackey inspecting a file, as a short story that loops while in view:
+                 the file drops in, its waveform unfolds into a spectrogram, a loupe
+                 reads the compression grid, the two checks resolve in turn, and a verdict
+                 lands. Drawn in site.js; an illustration, not a real analysis. With
+                 reduced motion the finished state is shown and the chips swap it. -->
+            <div class="ix-row" id="lossless-check">
+            <figure class="inspect" id="inspect" aria-labelledby="inspect-caption">
+              <div class="ix-bar">
+                <div class="ix-files" role="group" aria-label="Pick a file to inspect">
+                  <button class="ix-file" type="button" data-file="real" aria-pressed="true">
+                    <span class="ix-file-name">track.flac</span>
+                    <span class="ix-file-note">real</span>
+                  </button>
+                  <button class="ix-file" type="button" data-file="fake" aria-pressed="false">
+                    <span class="ix-file-name">track.flac</span>
+                    <span class="ix-file-note">actually an MP3</span>
+                  </button>
+                </div>
               </div>
-              <canvas class="ix-canvas" aria-hidden="true"></canvas>
-              <div class="ix-axis" aria-hidden="true">
-                <span style="--f: 20">20 kHz</span><span style="--f: 15">15</span
-                ><span style="--f: 10">10</span><span style="--f: 5">5</span>
+              <div class="ix-stage">
+                <div class="ix-scope">
+                  <div class="ix-doc" aria-hidden="true">
+                    <span class="ix-doc-icon">FLAC</span>
+                    <span class="ix-doc-text">
+                      <b>track.flac</b>
+                      <span>44.1 kHz · 16-bit · 6:12</span>
+                    </span>
+                  </div>
+                  <canvas class="ix-canvas" aria-hidden="true"></canvas>
+                  <div class="ix-axis" aria-hidden="true">
+                    <span style="--f: 20">20 kHz</span><span style="--f: 15">15</span
+                    ><span style="--f: 10">10</span><span style="--f: 5">5</span>
+                  </div>
+                  <div class="ix-ceiling" aria-hidden="true"><span>Nothing above 16 kHz</span></div>
+                </div>
+                <div class="ix-panel">
+                  <ol class="ix-checks" aria-live="polite">
+                    <li class="ix-check">
+                      <span class="ix-mark" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <circle cx="12" cy="12" r="10" />
+                          <path class="ix-tick" d="m7.5 12.4 3 3 6-6.6" />
+                          <path class="ix-cross" d="m8.5 8.5 7 7m0-7-7 7" />
+                        </svg>
+                      </span>
+                      <span class="ix-check-label">Top end</span>
+                      <span class="ix-check-result" data-real="Reaches 21.8 kHz" data-fake="Stops dead at 16 kHz"></span>
+                    </li>
+                    <li class="ix-check">
+                      <span class="ix-mark" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <circle cx="12" cy="12" r="10" />
+                          <path class="ix-tick" d="m7.5 12.4 3 3 6-6.6" />
+                          <path class="ix-cross" d="m8.5 8.5 7 7m0-7-7 7" />
+                        </svg>
+                      </span>
+                      <span class="ix-check-label">Compression fingerprint <small>(MP3, AAC, Opus)</small></span>
+                      <span class="ix-check-result" data-real="None, just music" data-fake="Found: an MP3 grid"></span>
+                    </li>
+                  </ol>
+                  <div class="ix-verdict">
+                    <span class="ix-stamp" data-real="Verified" data-fake="Rejected"></span>
+                    <span class="ix-keep" aria-hidden="true">Keep it anyway</span>
+                  </div>
+                </div>
               </div>
-              <div class="ix-ceiling" aria-hidden="true"><span>Nothing above 16 kHz</span></div>
+              <figcaption id="inspect-caption">
+                An illustration of the lossless check, not a recording or an analysis
+                of a real track. It plays both files in turn; pick one to jump to it.
+              </figcaption>
+            </figure>
+            <div class="ix-explain">
+              <h4>What it’s looking for</h4>
+              <p>
+                <b>Top end.</b> Most lossy files lose it: above a certain line,
+                there’s nothing at all.
+              </p>
+              <p>
+                <b>Compression fingerprint.</b> MP3, AAC and Opus each leave a
+                regular pattern that real recordings don’t have. Converting to FLAC
+                doesn’t undo it.
+              </p>
             </div>
-            <div class="ix-panel">
-              <ol class="ix-checks" aria-live="polite">
-                <li class="ix-check">
-                  <span class="ix-mark" aria-hidden="true">
-                    <svg viewBox="0 0 24 24">
-                      <circle cx="12" cy="12" r="10" />
-                      <path class="ix-tick" d="m7.5 12.4 3 3 6-6.6" />
-                      <path class="ix-cross" d="m8.5 8.5 7 7m0-7-7 7" />
-                    </svg>
-                  </span>
-                  <span class="ix-check-label">Top end</span>
-                  <span class="ix-check-result" data-real="Reaches 21.8 kHz" data-fake="Stops dead at 16 kHz"></span>
-                </li>
-                <li class="ix-check">
-                  <span class="ix-mark" aria-hidden="true">
-                    <svg viewBox="0 0 24 24">
-                      <circle cx="12" cy="12" r="10" />
-                      <path class="ix-tick" d="m7.5 12.4 3 3 6-6.6" />
-                      <path class="ix-cross" d="m8.5 8.5 7 7m0-7-7 7" />
-                    </svg>
-                  </span>
-                  <span class="ix-check-label">Compression fingerprint <small>(MP3, AAC, Opus)</small></span>
-                  <span class="ix-check-result" data-real="None, just music" data-fake="Found: an MP3 grid"></span>
-                </li>
-              </ol>
-              <div class="ix-verdict">
-                <span class="ix-stamp" data-real="Verified" data-fake="Rejected"></span>
-                <span class="ix-keep" aria-hidden="true">Keep it anyway</span>
-              </div>
             </div>
-          </div>
-          <figcaption id="inspect-caption">
-            An illustration of the lossless check, not a recording or an analysis
-            of a real track. It plays both files in turn; pick one to jump to it.
-          </figcaption>
-        </figure>
-        <div class="ix-explain">
-          <h3>What it’s looking for</h3>
-          <p>
-            <b>Top end.</b> Most lossy files lose it: above a certain line,
-            there’s nothing at all.
-          </p>
-          <p>
-            <b>Compression fingerprint.</b> MP3 and AAC round sound off to
-            coarse steps. What’s left sits on a regular grid that real
-            recordings don’t land on, and converting to FLAC doesn’t undo it.
-          </p>
-          <p>
-            Opus leaves a fingerprint of its own, in how it stores the sound of
-            each frequency band.
-          </p>
-        </div>
-        </div>
-        <ul class="verdicts" aria-label="The three verdicts">
-          <li data-reveal style="--i: 0">
-            <span class="spec-verdict ok">Verified</span>
-            <p>No sign of a lossy source. Filed and tagged as verified.</p>
-          </li>
-          <li data-reveal style="--i: 1">
-            <span class="spec-verdict warn">Unverified</span>
-            <p>
-              No proof it’s fake, no proof it’s real. Still saved and tagged as
-              unverified, and the app tells you why.
+            <ul class="verdicts" aria-label="The three verdicts">
+              <li data-reveal style="--i: 0">
+                <span class="spec-verdict ok">Verified</span>
+                <p>No sign of a lossy source. Filed and tagged as verified.</p>
+              </li>
+              <li data-reveal style="--i: 1">
+                <span class="spec-verdict warn">Unverified</span>
+                <p>
+                  No proof it’s fake, no proof it’s real. Still saved, and tagged as
+                  unverified.
+                </p>
+              </li>
+              <li data-reveal style="--i: 2">
+                <span class="spec-verdict bad">Rejected</span>
+                <p>
+                  Clear signs of a converted file. Flackey keeps a copy so you can
+                  listen, and keep it anyway if it sounds right.
+                </p>
+              </li>
+            </ul>
+            <p class="verdicts-note">
+              The app shows you the verdict, and why. Flackey never deletes a file
+              just because it’s unsure.
             </p>
-          </li>
-          <li data-reveal style="--i: 2">
-            <span class="spec-verdict bad">Rejected</span>
-            <p>
-              Clear signs of a converted file. Flackey keeps a copy so you can
-              listen, and keep it anyway if it sounds right.
+            <p class="verdicts-receipt">
+              Click any track in your Library to see “Why we trust this file”: what
+              was checked, the results, and a button to check it again.
             </p>
-          </li>
-        </ul>
-        <p class="verdicts-note">
-          Flackey never deletes a file just because it’s unsure.
-        </p>
-        <p class="verdicts-receipt">
-          Click any track in your Library to see “Why we trust this file”: what
-          was checked, the results, and a button to check it again.
-        </p>
-        <details class="deep" id="lossless-detail">
-          <summary>
-            <span>How it works, in detail</span>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-          </summary>
-          <div class="deep-body">
-            <div class="deep-inner">
-              <section>
-                <h3>Two signs, one pass</h3>
-                <p>
-                  Flackey decodes each download once, start to finish, and looks
-                  for both signs on that one pass: a missing top end, and the
-                  compression fingerprint of MP3, AAC or Opus.
-                </p>
-                <dl>
-                  <dt>Top end</dt>
-                  <dd>
-                    The highest frequency the music reaches across the whole
-                    track. Lossy encoders throw the top away to save space, so
-                    the sound stops at a flat ceiling. A real master usually
-                    fades out gradually instead, with sound still reaching past
-                    where it fades.
-                  </dd>
-                  <dt>Compression fingerprint: MP3 and AAC</dt>
-                  <dd>
-                    These formats cut sound into short frames and round each
-                    frame’s frequencies to coarse steps. Flackey repeats the cut
-                    at every possible frame position. At the encoder’s own
-                    position the values fall back onto its grid, with far less
-                    rounding error than real audio gives. This check ignores the
-                    top end, so it can catch a high-bitrate copy that reaches all
-                    the way up.
-                  </dd>
-                  <dt>Compression fingerprint: Opus</dt>
-                  <dd>
-                    Opus stores the shape of each frequency band as a pattern of
-                    whole-number pulses. Flackey checks whether the audio lines up
-                    with that pattern at one frame position, which genuine audio
-                    has no reason to do.
-                  </dd>
-                </dl>
-              </section>
-              <section>
-                <h3>Avoiding false alarms</h3>
-                <ul>
-                  <li>
-                    It skips moments pushed past full volume. A master clipped
-                    hard can look like a faint grid in exactly those moments.
-                  </li>
-                  <li>
-                    It looks across the whole track. A fingerprint has to run
-                    through it, not show up in one spot: a fingerprint in only
-                    part of a track,
-                    like an MP3 sample inside a real production, gives Unverified,
-                    not Rejected.
-                  </li>
-                  <li>
-                    A fingerprint has to clearly beat chance. The best frame position is
-                    weighed against all the others, and a narrow lead counts as a
-                    faint sign, not proof.
-                  </li>
-                  <li>
-                    One unclear sign is never enough on its own. A master that
-                    simply stops a little short of the top gets Unverified,
-                    unless a fingerprint agrees with it.
-                  </li>
-                </ul>
-              </section>
-              <section>
-                <h3>What happens to the file</h3>
-                <dl>
-                  <dt><span class="spec-verdict ok">Verified</span></dt>
-                  <dd>No check found a sign of a lossy source. Filed and tagged as verified.</dd>
-                  <dt><span class="spec-verdict warn">Unverified</span></dt>
-                  <dd>
-                    One unclear sign, a fingerprint in part of the track, or too little
-                    sound to judge. Filed and tagged as unverified, and the app
-                    shows the reason.
-                  </dd>
-                  <dt><span class="spec-verdict bad">Rejected</span></dt>
-                  <dd>
-                    A hard ceiling on the top end, a strong fingerprint through much
-                    of the track, or an unclear ceiling and a fingerprint that
-                    agree. It isn’t filed as
-                    lossless. In most cases Flackey holds on to the refused copy so you can
-                    listen, and Keep it anyway files it, marked as unverified.
-                  </dd>
-                </dl>
-                <p>Nothing is deleted because Flackey is unsure.</p>
-              </section>
-              <section>
-                <h3>Credit and limits</h3>
-                <p>
-                  The MP3 and AAC checks are ported from Olivier Derrien’s
-                  <a href="https://github.com/craft-and-code/lac-transcoded"
-                    >True-lossless Audio Detector</a
-                  >
-                  (CNRS/PRISM, Marseille), open source under the MIT License.
-                </p>
-                <p>
-                  No check can prove a file is lossless. It can only find
-                  evidence that it isn’t. A well-hidden lossy source can still
-                  pass, and an unusual master can still come out Unverified.
-                  When the evidence is unclear, Flackey says so instead of
-                  guessing.
-                </p>
-              </section>
-            </div>
+            <details class="deep" id="lossless-detail">
+              <summary>
+                <span>How it works, in detail</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              </summary>
+              <div class="deep-body">
+                <div class="deep-inner">
+                  <section class="deep-wide">
+                    <h4>The right track, at the right quality</h4>
+                    <p>
+                      Flackey compares the fingerprint of your link’s own audio (or a
+                      30-second preview of the matched record) with the downloaded
+                      file to make sure it’s the same track and version.
+                    </p>
+                    <p>
+                      MP3s below 320 kbps are passed over while Flackey looks for
+                      lossless or a real 320 kbps copy.
+                    </p>
+                  </section>
+                  <section>
+                    <h4>Two signs, one pass</h4>
+                    <p>
+                      Flackey decodes each download once, start to finish, and looks
+                      for both signs on that one pass: a missing top end, and the
+                      compression fingerprint of MP3, AAC or Opus.
+                    </p>
+                    <dl>
+                      <dt>Top end</dt>
+                      <dd>
+                        The highest frequency the music reaches across the whole
+                        track. Lossy encoders throw the top away to save space, so
+                        the sound stops at a flat ceiling. A real master usually
+                        fades out gradually instead, with sound still reaching past
+                        where it fades.
+                      </dd>
+                      <dt>Compression fingerprint: MP3 and AAC</dt>
+                      <dd>
+                        These formats cut sound into short frames and round each
+                        frame’s frequencies to coarse steps. Flackey repeats the cut
+                        at every possible frame position. At the encoder’s own
+                        position the values fall back onto its grid, with far less
+                        rounding error than real audio gives. This check ignores the
+                        top end, so it can catch a high-bitrate copy that reaches all
+                        the way up.
+                      </dd>
+                      <dt>Compression fingerprint: Opus</dt>
+                      <dd>
+                        Opus stores the shape of each frequency band as a pattern of
+                        whole-number pulses. Flackey checks whether the audio lines up
+                        with that pattern at one frame position, which genuine audio
+                        has no reason to do.
+                      </dd>
+                    </dl>
+                  </section>
+                  <section>
+                    <h4>Avoiding false alarms</h4>
+                    <ul>
+                      <li>
+                        It skips moments pushed past full volume. A master clipped
+                        hard can look like a faint grid in exactly those moments.
+                      </li>
+                      <li>
+                        It looks across the whole track. A fingerprint has to run
+                        through it, not show up in one spot: a fingerprint in only
+                        part of a track,
+                        like an MP3 sample inside a real production, gives Unverified,
+                        not Rejected.
+                      </li>
+                      <li>
+                        A fingerprint has to clearly beat chance. The best frame position is
+                        weighed against all the others, and a narrow lead counts as a
+                        faint sign, not proof.
+                      </li>
+                      <li>
+                        One unclear sign is never enough on its own. A master that
+                        simply stops a little short of the top gets Unverified,
+                        unless a fingerprint agrees with it.
+                      </li>
+                    </ul>
+                  </section>
+                  <section>
+                    <h4>What happens to the file</h4>
+                    <dl>
+                      <dt><span class="spec-verdict ok">Verified</span></dt>
+                      <dd>No check found a sign of a lossy source. Filed and tagged as verified.</dd>
+                      <dt><span class="spec-verdict warn">Unverified</span></dt>
+                      <dd>
+                        One unclear sign, a fingerprint in part of the track, or too little
+                        sound to judge. Filed and tagged as unverified, and the app
+                        shows the reason.
+                      </dd>
+                      <dt><span class="spec-verdict bad">Rejected</span></dt>
+                      <dd>
+                        A hard ceiling on the top end, a strong fingerprint through much
+                        of the track, or an unclear ceiling and a fingerprint that
+                        agree. It isn’t filed as
+                        lossless. In most cases Flackey holds on to the refused copy so you can
+                        listen, and Keep it anyway files it, marked as unverified.
+                      </dd>
+                    </dl>
+                  </section>
+                  <section>
+                    <h4>Credit and limits</h4>
+                    <p>
+                      The MP3 and AAC checks are ported from Olivier Derrien’s
+                      <a href="https://github.com/craft-and-code/lac-transcoded"
+                        >True-lossless Audio Detector</a
+                      >
+                      (CNRS/PRISM, Marseille), open source under the MIT License.
+                    </p>
+                    <p>
+                      No check can prove a file is lossless. It can only find
+                      evidence that it isn’t. A well-hidden lossy source can still
+                      pass, and an unusual master can still come out Unverified.
+                      When the evidence is unclear, Flackey says so instead of
+                      guessing.
+                    </p>
+                  </section>
+                </div>
+              </div>
+            </details>
           </div>
-        </details>
+        </div>
       </section>
       <section class="about wrap" id="about" aria-labelledby="about-title">
         <p class="eyebrow">About Flackey</p>
@@ -819,8 +739,9 @@
           >, an independent, community-powered network where music lovers share
           rare and high-quality recordings directly with one another. Flackey
           takes part in that exchange by sharing your downloaded tracks back
-          with the network. When a lossless copy isn’t available, it falls back
-          to a verified 320 kbps MP3 from Deezer.
+          with the network. When a lossless copy isn’t available and you’ve
+          connected Telegram, it falls back to a verified 320 kbps MP3 from
+          Deezer.
         </p>
         <p>
           We didn’t invent the wheel—we’re making these great sources more
@@ -898,12 +819,14 @@
         </div>
       </section>
       <section
-        class="download-section wrap"
+        class="download-section"
         id="download"
         aria-labelledby="download-title"
       >
-        <div>
-          <img src="img/logo.svg" width="76" height="76" alt="" />
+        <!-- The record from straight above; the download sits on its label (record.js). -->
+        <div class="record-label" aria-hidden="true"></div>
+        <div class="download-head wrap">
+          <img class="download-mark" src="img/logo.svg" width="76" height="76" alt="" />
           <h2 id="download-title">
             Get the best quality available.<br /><span>Share it back.</span>
           </h2>
@@ -920,7 +843,7 @@
             it, or pick one above to read how it installs.
           </p>
         </div>
-        <div class="os-panel" id="os-mac" role="tabpanel" aria-labelledby="os-tab-mac">
+        <div class="os-panel wrap" id="os-mac" role="tabpanel" aria-labelledby="os-tab-mac">
           <div class="download-option">
             <!-- Two builds, one per chip. Each button sits in its own block so
                  site.js finds that block's .download-size for the asset size. -->
@@ -1031,7 +954,7 @@
             </div>
           </div>
         </div>
-        <div class="os-panel" id="os-windows" role="tabpanel" aria-labelledby="os-tab-windows" hidden>
+        <div class="os-panel wrap" id="os-windows" role="tabpanel" aria-labelledby="os-tab-windows" hidden>
           <div class="download-option">
             <a class="button" id="download-windows" href="https://github.com/EyalDelarea/flackey/releases/latest/download/Flackey-Setup.exe"
               >Download for Windows <span aria-hidden="true">↓</span></a
