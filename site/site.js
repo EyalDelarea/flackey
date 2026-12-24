@@ -252,15 +252,32 @@ if (filmVideo) {
   });
   sync();
 
+  // Nobody watches a film in a hidden tab. It comes back with the tab only if the tab
+  // going away is what stopped it, or if it was about to start by itself.
+  let playsOnReturn = false;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      playsOnReturn = !filmVideo.paused;
+      filmVideo.pause();
+    } else if (playsOnReturn) {
+      playsOnReturn = false;
+      play();
+    }
+  });
+
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!reduceMotion && "IntersectionObserver" in window) {
     new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
           // Only a muted film comes back on its own; with sound on it waits for play.
-          if (!heldByVisitor && !filmVideo.ended && filmVideo.paused && filmVideo.muted) play();
-        } else if (!filmVideo.paused) {
-          filmVideo.pause();
+          if (!heldByVisitor && !filmVideo.ended && filmVideo.paused && filmVideo.muted) {
+            if (document.hidden) playsOnReturn = true;
+            else play();
+          }
+        } else {
+          playsOnReturn = false;
+          if (!filmVideo.paused) filmVideo.pause();
         }
       },
       { threshold: 0.4 },
