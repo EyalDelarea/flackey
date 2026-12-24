@@ -45,7 +45,9 @@
     <main>
       <!-- Every claim here is checked against the Flackey v0.8.7 tag (WelcomeStep.tsx, UsageStatsAsk.tsx,
            UsageStatsCatalog.tsx, PrivacySection.tsx, telemetry_schema_v2.json) and the stats server's
-           database migrations and hourly cleanup job. Recheck when either changes. -->
+           database migrations and hourly cleanup job. Recheck when either changes. The list under "What
+           is sent" names what the code fills in; fields the schema allows but nothing sends, like
+           setup_step's method, are left off. -->
       <article class="privacy wrap" id="privacy" aria-labelledby="privacy-title">
         <div class="privacy-head">
           <p class="eyebrow">Privacy</p>
@@ -85,50 +87,94 @@
               <li>
                 <strong>Your setup:</strong> the Flackey version, your
                 operating system and its major version, whether the computer
-                is Apple silicon/ARM or Intel/AMD, and how Flackey was
-                installed.
+                is Apple silicon/ARM or Intel/AMD, how Flackey was
+                installed, whether the audio tools it uses (ffmpeg and fpcalc)
+                are there, and how long ago you turned stats on, as one of
+                four ranges from under a week to 3 months or more.
               </li>
               <li>
                 <strong>Setup and settings:</strong> which setup steps you
-                finished or skipped, and broad choices like the file format you
-                save in or how your library folders are laid out.
+                saw, finished, skipped or went back from, how long they took,
+                and whether you were reconnecting an account; and your choices
+                for file format, library folder layout, extended mixes and
+                automatic update checks.
               </li>
               <li>
                 <strong>Downloads:</strong> the kind of request (a YouTube
-                or Spotify track or playlist), whether it finished or
-                failed, at which step, and which download route it took.
+                or Spotify track or playlist), where you added it and a
+                playlist’s size; whether it finished or failed, at which step
+                and why (a fixed code), which download route it took, how long
+                it took, and how many tries and checks it needed; the file
+                format it came in and was filed in; and where its tags came
+                from.
+              </li>
+              <li>
+                <strong>Choosing a version:</strong> whether Flackey asked you
+                to choose and, if so, whether you picked or cancelled, the
+                place of your pick in the list, how many there were, how well
+                the best one matched, and how long the question waited.
+              </li>
+              <li>
+                <strong>Soulseek tries:</strong> how each one ended, how many
+                files the search found, how many were tried, how many were too
+                slow and whether a slow one was used anyway, how long each part
+                took, the speed, the file’s size, whether your disk was full,
+                and how closely the audio matched.
               </li>
               <li>
                 <strong>Quality checks:</strong> the result, a fixed code for why a file was
                 refused, the claimed file format, and the sample rate and bit
-                depth in broad groups.
+                depth in broad groups; which signs of a lossy copy or a damaged
+                file it found, how strong they were and in how much of the file,
+                and at what pitch the sound cuts off; the kind of program
+                that encoded the file, and whether its block size is unusual;
+                and which file in line it was, which version and rules of the
+                check ran, and how long it took.
               </li>
               <li>
-                <strong>Health:</strong> whether Soulseek and Telegram are connected and
+                <strong>Health:</strong> whether Soulseek and Telegram are connected, for how much of the day, and
                 whether Soulseek’s port is open, and if not, why; whether
                 Telegram’s bot sent a file or why not (a fixed code, never its
-                words); how long the app ran, whether it crashed, and how many
-                reports were lost.
+                words), and how long that took; how long the app ran, how often
+                it started and crashed, how many downloads ended that day, and
+                how many reports were lost.
               </li>
               <li>
-                <strong>Errors:</strong> the type of error and where in
+                <strong>Errors:</strong> the type of error, which part of the
+                app hit it, whether it was fatal, and where in
                 Flackey’s own code it happened or, if it wasn’t in Flackey’s
                 code, the name of the component it came from. Never the error
                 message.
               </li>
               <li>
                 <strong>Updates:</strong> whether an update check, download
-                or install worked, whether it started by itself or by you, how long
-                it took as a range, and the Flackey version it was updating to.
+                or install worked and, if not, why (a fixed code); whether it started by itself or by you, how long
+                it took as a range, and the Flackey version it was updating to;
+                and, after an update, the version you updated from.
               </li>
               <li>
                 <strong>Your actions and library:</strong> what you did with a
-                download, such as retry, clear or keep anyway; your library’s
+                download, such as retry, clear or keep anyway, the step it was
+                at, how many downloads that covered and whether it worked; what
+                the check had found in a refused file you keep; your library’s
                 size as a range; and whether Soulseek’s port is reachable.
+              </li>
+              <li>
+                <strong>Extended mixes:</strong> when Flackey finds a longer
+                mix, whether it is called “extended” or “club mix”, how much
+                longer it is and your track’s length; whether you took it or
+                kept yours, and how that went.
               </li>
             </ul>
             <p>
-              Times and sizes are sent as ranges like “1-5s”. Small counts,
+              Every report carries its date (the day, never the time) and its
+              number in the order reports were made. Each batch of reports
+              carries the version of the report format and a key that is the
+              same in every copy of that Flackey version.
+            </p>
+            <p>
+              Measurements, like times, sizes, speeds and scores, are sent as
+              ranges like “1-5s”. Small counts,
               like how many times a download was retried, are sent as exact
               numbers.
             </p>
@@ -232,6 +278,11 @@
                 If Flackey can’t reach the server, it keeps trying, even after a
                 restart, until the server confirms. Settings › Privacy shows
                 where it stands.
+              </li>
+              <li>
+                If the server refuses the request, Flackey stops trying and
+                Settings › Privacy says so. What was sent may still be stored,
+                so contact us and we’ll look into it.
               </li>
               <li>
                 The server keeps a hash of the deleted ID and one of its secret
