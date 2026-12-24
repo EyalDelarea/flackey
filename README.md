@@ -25,7 +25,7 @@ When it finds a longer extended or club mix of a track, it offers it, and one cl
 </p>
 
 <p align="center">
-  <img src="docs/img/readme/hero-spin.gif" alt="A silver vinyl record spinning as it emerges from a translucent Flackey sleeve" width="520">
+  <img src="docs/img/readme/hero-spin.gif" alt="A black Flackey record turning in the dark, a single lamp catching its grooves" width="640">
 </p>
 
 ## ⬇️ Download
