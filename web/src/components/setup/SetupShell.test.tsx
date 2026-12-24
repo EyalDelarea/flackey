@@ -41,3 +41,23 @@ it('shows Back and the hint in the bottom bar when given', () => {
   expect(onBack).toHaveBeenCalled()
   expect(screen.getByText('Waiting for Telegram…')).toBeInTheDocument()
 })
+
+it('keeps the record beside the steps in first-run setup, brighter with each step, and never moving', () => {
+  const { container, rerender } = render(<SetupShell lit step={1} onBack={() => {}}>body</SetupShell>)
+  expect(container.querySelector('.setup')).toHaveClass('lit', 'at-1')
+  expect(container.querySelector('.record-light img')).toBeInTheDocument()
+  expect(container.querySelector('video')).toBeNull()
+  // Everything the owner reads or presses is on the sheet, in the order it always had.
+  const sheet = container.querySelector('.setup-sheet')!
+  expect([...sheet.children].map(e => e.className)).toEqual(['setup-title', 'setup-body'])
+  expect(sheet).toContainElement(screen.getByText('Back'))
+  rerender(<SetupShell lit step={2}>body</SetupShell>)
+  expect(container.querySelector('.setup')).toHaveClass('at-2')
+})
+
+it('is the plain window without it, as Reconnect opens it', () => {
+  const { container } = render(<SetupShell step={3}>body</SetupShell>)
+  expect(container.querySelector('.setup')!.className).toBe('setup')
+  expect([...container.querySelector('.setup')!.children].map(e => e.className)).toEqual(['setup-title', 'setup-body'])
+  expect(container.querySelector('.record-light')).toBeNull()
+})

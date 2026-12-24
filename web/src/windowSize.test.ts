@@ -55,6 +55,16 @@ it('narrows the fixed-width sidebar so the content pane keeps a usable share', (
   expect(minWidth - px).toBeGreaterThanOrEqual(320)
 })
 
+// Get started used to sit below the first window's edge. It stands outside the part of Welcome that scrolls, and
+// that part is the one that gives way, so the button is on screen however small the window is dragged.
+it('keeps Get started on screen by letting only the words above it scroll', () => {
+  const scroll = css.match(/\.welcome-scroll \{([^}]*)\}/)?.[1]
+  expect(scroll).toMatch(/overflow-y:\s*auto/)
+  expect(scroll).toMatch(/min-height:\s*0/)
+  expect(css.match(/\.welcome-body \{([^}]*)\}/)?.[1]).toMatch(/min-height:\s*0/)
+  expect(css).toMatch(/\.welcome \.cta \{\s*flex:\s*none/)
+})
+
 // The setup steps are the reason the page used to resize the window: a step too tall for the frame drew
 // its heading over the stepper, and the fix was to make the window bigger. The step scrolls instead now,
 // so this is what stops that overlap coming back the next time a step grows.

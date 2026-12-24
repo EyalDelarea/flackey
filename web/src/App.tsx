@@ -49,6 +49,7 @@ function AppBody({ live }: { live: Live }) {
   const [focusUpdate, setFocusUpdate] = useState(0)
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1)
   const [welcomeSeen, setWelcomeSeen] = useState(false)
+  const [arrived, setArrived] = useState(false)   // Welcome has been left once: Back finds its light already on
   const [libraryRoot, setLibraryRoot] = useState('')
   const [filingFormat, setFilingFormat] = useState('aiff')
   const [setupError, setSetupError] = useState<string | null>(null)
@@ -132,7 +133,7 @@ function AppBody({ live }: { live: Live }) {
     </div>)
   }
   if (!h.setup_done || reconnecting) {
-    if (!reconnecting && !welcomeSeen) return <WelcomeStep onStart={() => { leaveStep('completed'); setWelcomeSeen(true) }} />
+    if (!reconnecting && !welcomeSeen) return <WelcomeStep arriving={!arrived} onStart={() => { leaveStep('completed'); setArrived(true); setWelcomeSeen(true) }} />
     const current = reconnecting && step === 1 ? 3 : step
     const startApp = async () => {
       try {
@@ -159,7 +160,7 @@ function AppBody({ live }: { live: Live }) {
       : current === 2 ? () => setStep(1) : current === 3 ? () => setStep(2) : current === 4 ? () => setStep(3)
       : current === 5 ? () => setStep(4)
       : current === 1 && !reconnecting ? () => setWelcomeSeen(false) : undefined
-    return (<SetupShell step={current} onBack={back && (() => { leaveStep('back'); back() })} inset={inset} hint={current === 3 && telegramConfigured ? 'Waiting for Telegram…' : undefined}
+    return (<SetupShell lit={!reconnecting} step={current} onBack={back && (() => { leaveStep('back'); back() })} inset={inset} hint={current === 3 && telegramConfigured ? 'Waiting for Telegram…' : undefined}
       skipped={{ 3: telegramSkipped, 4: soulseekState === 'skipped' }}>
       {current === 1 && <FolderStep initial={libraryRoot} onDone={p => { leaveStep('completed'); setLibraryRoot(p); setStep(2) }} />}
       {current === 2 && <FormatStep libraryRoot={libraryRoot} initial={filingFormat}

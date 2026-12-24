@@ -3,14 +3,26 @@ import WelcomeStep from './WelcomeStep'
 import { api } from '../../api'
 import { resetTelemetryGate, track } from '../../telemetry'
 
-it('shows the pitch, the website vinyl artwork, and Get started', () => {
+it('shows the pitch, the website record, and Get started', () => {
   const onStart = vi.fn()
   const { container } = render(<WelcomeStep onStart={onStart} />)
   expect(screen.getByText('Flackey')).toBeInTheDocument()
-  expect(screen.getByText(/Paste a YouTube link\. Get the best copy that exists/)).toBeInTheDocument()
-  expect(container.querySelector('img.welcome-vinyl-photo')?.getAttribute('src')).toBe('/silver-vinyl.png')
+  expect(screen.getByText(/Paste a YouTube or Spotify link\. Get the best copy that exists/)).toBeInTheDocument()
+  expect(container.querySelector('.record-light img')).toHaveAttribute('src', '/lit-record.webp')
+  expect(container.querySelector('.record-light')).toHaveAttribute('aria-hidden', 'true')
   // Neither source reads as a required step: either one is enough to download.
   expect(screen.getByText('Two minutes: pick a folder, then connect Telegram, Soulseek or both.')).toBeInTheDocument()
+  fireEvent.click(screen.getByText('Get started'))
+  expect(onStart).toHaveBeenCalled()
+})
+
+it('still starts setup when neither the clip nor the picture loads', () => {
+  const onStart = vi.fn()
+  const { container } = render(<WelcomeStep onStart={onStart} />)
+  fireEvent.error(container.querySelector('.record-light video')!)
+  fireEvent.error(container.querySelector('.record-light img')!)
+  expect(container.querySelector('.record-light')!.children).toHaveLength(0)
+  expect(screen.getByText(/Paste a YouTube or Spotify link/)).toBeInTheDocument()
   fireEvent.click(screen.getByText('Get started'))
   expect(onStart).toHaveBeenCalled()
 })
@@ -42,6 +54,18 @@ describe('usage stats opt-in', () => {
     expect(privacy).toHaveAttribute('href', 'https://eyaldelarea.github.io/flackey/privacy.html')
     expect(privacy).toHaveAttribute('target', '_blank')
     expect(screen.getByText('You can change this any time in Settings › Privacy.')).toBeInTheDocument()
+  })
+
+  it('is reached by keyboard in reading order, with Get started last and outside the part that scrolls', async () => {
+    vi.spyOn(api, 'telemetry').mockResolvedValue(state)
+    const { container } = render(<WelcomeStep onStart={() => {}} />)
+    await screen.findByRole('radio', { name: 'Share usage stats' })
+    const stops = [...container.querySelectorAll<HTMLElement>('a[href], button, input, video[controls], [tabindex]')]
+    expect(stops.map(e => e.textContent)).toEqual(['Share usage stats', 'Not now', "What's shared?", 'Privacy page', 'Get started'])
+    expect(stops.every(e => e.tabIndex === 0)).toBe(true)
+    const scrolls = container.querySelector('.welcome-scroll')!
+    expect(scrolls).toContainElement(stops[0])
+    expect(scrolls).not.toContainElement(stops[4])
   })
 
   it('turns stats on before any setup event when continuing with Share chosen', async () => {
