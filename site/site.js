@@ -50,8 +50,8 @@ function renderReleaseBody(body) {
     const first = glyphs[0] || "";
     const hasIcon = first && !/[A-Za-z0-9#]/.test(first);
     return hasIcon
-      ? `<h5><span class="release-note-icon" aria-hidden="true">${first}</span><span>${inline(glyphs.slice(1).join("").trim())}</span></h5>`
-      : `<h5>${inline(text)}</h5>`;
+      ? `<h4><span class="release-note-icon" aria-hidden="true">${first}</span><span>${inline(glyphs.slice(1).join("").trim())}</span></h4>`
+      : `<h4>${inline(text)}</h4>`;
   };
   let html = "";
   let inList = false;
@@ -75,7 +75,7 @@ function renderReleaseBody(body) {
     if (heading) {
       closeList();
       html += heading[1].length === 2
-        ? `<h4>${inline(heading[2])}</h4>`
+        ? `<h3>${inline(heading[2])}</h3>`
         : categoryHeading(heading[2]);
     } else if (/^[-*]\s+/.test(line)) {
       if (!inList) {
@@ -208,8 +208,10 @@ if (filmVideo) {
   const playBtn = frame.querySelector(".film-play");
   const soundBtn = frame.querySelector(".film-sound");
   const soundLabel = frame.querySelector(".film-sound-label");
+  const failedNote = frame.querySelector(".film-failed");
   // Set once someone presses pause, so scrolling back never overrides them.
   let heldByVisitor = false;
+  let failed = false;
   filmVideo.removeAttribute("controls");
   filmVideo.muted = true;
   controls.hidden = false;
@@ -221,6 +223,8 @@ if (filmVideo) {
     playBtn.setAttribute("aria-label", paused ? "Play the film" : "Pause the film");
     soundBtn.setAttribute("aria-label", filmVideo.muted ? "Turn sound on" : "Turn sound off");
     soundLabel.textContent = filmVideo.muted ? "Sound on" : "Sound off";
+    soundBtn.hidden = failed;
+    failedNote.hidden = !failed;
   };
   // The film is white and the page is black, so its light comes up when it first plays
   // instead of cutting in; from then on the frame it stopped at stays lit.
@@ -229,7 +233,22 @@ if (filmVideo) {
     frame.classList.add("is-lit");
     frame.parentElement.classList.add("is-lit");
   });
-  const play = () => filmVideo.play().catch(sync);
+  const play = () => {
+    if (failed) {
+      failed = false;
+      filmVideo.load();
+    }
+    filmVideo.play().catch(sync);
+  };
+  // A film that cannot load still counts as playing to the browser: stop it, and say so.
+  // Play tries again.
+  const fail = () => {
+    failed = true;
+    filmVideo.pause();
+    sync();
+  };
+  filmVideo.addEventListener("error", fail);
+  filmVideo.querySelector("source").addEventListener("error", fail);
   const toggle = () => {
     if (filmVideo.paused) {
       heldByVisitor = false;
@@ -252,15 +271,32 @@ if (filmVideo) {
   });
   sync();
 
+  // Nobody watches a film in a hidden tab. It comes back with the tab only if the tab
+  // going away is what stopped it, or if it was about to start by itself.
+  let playsOnReturn = false;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      playsOnReturn = !filmVideo.paused;
+      filmVideo.pause();
+    } else if (playsOnReturn) {
+      playsOnReturn = false;
+      play();
+    }
+  });
+
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!reduceMotion && "IntersectionObserver" in window) {
     new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
           // Only a muted film comes back on its own; with sound on it waits for play.
-          if (!heldByVisitor && !filmVideo.ended && filmVideo.paused && filmVideo.muted) play();
-        } else if (!filmVideo.paused) {
-          filmVideo.pause();
+          if (!failed && !heldByVisitor && !filmVideo.ended && filmVideo.paused && filmVideo.muted) {
+            if (document.hidden) playsOnReturn = true;
+            else play();
+          }
+        } else {
+          playsOnReturn = false;
+          if (!filmVideo.paused) filmVideo.pause();
         }
       },
       { threshold: 0.4 },
@@ -379,8 +415,9 @@ if (wnGrid && "IntersectionObserver" in window && !matchMedia("(prefers-reduced-
   };
 
   const tick = (now) => {
-    // A hidden tab gets no frames; coming back to one must not skip ahead.
-    const dt = Math.min(now - last, 100) / 1000;
+    // A hidden tab gets no frames; coming back to one must not skip ahead. And a frame's
+    // own time can be earlier than the clock read that asked for it (Firefox): never go back.
+    const dt = Math.max(0, Math.min(now - last, 100)) / 1000;
     last = now;
     live.t += dt;
     const { story, t } = live;
@@ -730,6 +767,7 @@ if (inspect) {
   const canvas = q(".ix-canvas");
   const ctx = canvas.getContext("2d");
   const chips = [...inspect.querySelectorAll(".ix-file")];
+  const checks = q(".ix-checks");
   const rows = [...inspect.querySelectorAll(".ix-check")];
   const stamp = q(".ix-stamp");
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1179,7 +1217,7 @@ if (inspect) {
   let pending = null; // { file, at }: the next run, once the last one has faded out
 
   const loop = (now) => {
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); // never back: see the cards' clock
     last = now;
     if (playing) {
       elapsed = Math.min(T.end, elapsed + dt);
@@ -1196,6 +1234,7 @@ if (inspect) {
     } else if (queued && queued.at && now >= queued.at) {
       const next = queued.file;
       queued = null;
+      checks.removeAttribute("aria-live");
       run(next);
     }
     frame = playing || queued || pending ? requestAnimationFrame(loop) : 0;
@@ -1233,6 +1272,8 @@ if (inspect) {
   chips.forEach((chip) =>
     chip.addEventListener("click", () => {
       queued = null;
+      // A screen reader hears the results of a file someone picked, not of every loop.
+      checks.setAttribute("aria-live", "polite");
       run(chip.dataset.file);
     }),
   );

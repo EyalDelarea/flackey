@@ -467,6 +467,9 @@
     const h = Math.min(4096, Math.ceil(page.length / near));
     const across = page.width / w;
     const down = page.length / h;
+    // While the page scrolls the words run a frame or two ahead of this picture, so the
+    // light is held back for some way above and below them as well.
+    const spare = page.width < 800 ? 6 : 5;
     let map = new Float32Array(w * h);
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
@@ -490,8 +493,8 @@
         if (box.width < 2) continue;
         const x0 = Math.max(0, Math.floor(box.left / across) - 4);
         const x1 = Math.min(w, Math.ceil(box.right / across) + 4);
-        const y0 = Math.max(0, Math.floor((box.top + scrollY) / down) - 4);
-        const y1 = Math.min(h, Math.ceil((box.bottom + scrollY) / down) + 4);
+        const y0 = Math.max(0, Math.floor((box.top + scrollY) / down) - spare);
+        const y1 = Math.min(h, Math.ceil((box.bottom + scrollY) / down) + spare);
         for (let y = y0; y < y1; y++)
           for (let x = x0; x < x1; x++) if (map[y * w + x] < hold) map[y * w + x] = hold;
       }
@@ -582,7 +585,7 @@
 
   const start = () => {
     const canvas = still ? document.createElement("canvas") : room.querySelector("canvas");
-    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "high-performance" });
+    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
     let at = null;
     try {
       at = gl && build(gl);
@@ -648,7 +651,10 @@
       }
     };
 
-    const REST = 40; // milliseconds between frames while nobody scrolls
+    // Milliseconds between frames while nobody scrolls. From a distance the drift is a few
+    // pixels a frame even at the slower rate. Near enough to see single grooves, and while
+    // the lamp follows the pointer, more moves, and it takes more frames to look smooth.
+    const REST = { far: 70, near: 40 };
     let clock = scrollY > innerHeight * 0.6 ? TAKE : 0; // how far into the opening
     let time = 0;
     let spin = 0.446;
@@ -671,7 +677,8 @@
       const past = last === null ? 16 : Math.min(100, now - last);
       page.scroll = scrollY;
       if (Math.abs(page.scroll - s) > 0.4) moved = now;
-      const busy = clock < TAKE || now - moved < 500;
+      // The opening runs its course either way, but only takes every frame while it is on screen.
+      const busy = (clock < TAKE && page.scroll < page.height) || now - moved < 500;
       // Hold the frame rate by giving up sharpness first, one step at a time.
       if (last !== null && busy && !timer) {
         slow = past > 24 ? slow + 1 : Math.max(0, slow - 0.25);
@@ -708,7 +715,7 @@
       draw(gl, at, f, { spin: shown, grain: (Math.floor(time * 24) * 17.3) % 911, top: page.scroll, span: page.height });
       catchLight(f);
       if (busy) wake();
-      else timer = setTimeout(wake, REST);
+      else timer = setTimeout(wake, near < 0.33 || Math.abs(lean.to - lean.x) > 0.03 ? REST.near : REST.far);
     };
 
     layout();
