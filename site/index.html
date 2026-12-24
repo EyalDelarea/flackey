@@ -27,6 +27,18 @@
     <link rel="apple-touch-icon" href="img/apple-touch-icon.png" />
     <link rel="preload" as="image" href="img/silver-record-spin.webp" type="image/webp" />
     <link rel="stylesheet" href="site.css" />
+    <!-- Without JavaScript the Mac or Windows switch can't switch: show both downloads. -->
+    <noscript>
+      <style>
+        .os-picker,
+        .needs-script {
+          display: none;
+        }
+        .os-panel[hidden] {
+          display: block;
+        }
+      </style>
+    </noscript>
     <script src="site.js" defer></script>
     <script src="record.js" defer></script>
   </head>
@@ -813,7 +825,7 @@
         </p>
         <div class="release-notes-list" id="release-notes-list" aria-live="polite">
           <p class="release-notes-status">
-            Loading release notes… They’re also on
+            <span class="needs-script">Loading release notes…</span> They’re also on
             <a href="https://github.com/EyalDelarea/flackey/releases" target="_blank" rel="noopener">GitHub releases</a>.
           </p>
         </div>
