@@ -48,18 +48,19 @@ You can skip either one. With neither, the app runs but has nowhere to fetch fro
 
 | | |
 |---|---|
-| Your music | `~/Music/DJ Library` — one folder per artist by default (Settings › Library › Folder layout), playlists in `Playlists/` |
+| Your music | `~/Music/DJ Library` — one folder per artist by default (Settings › Library › More library options › Folder layout), playlists in `Playlists/` |
 | Settings and database | `~/Library/Application Support/Flackey` |
 | The log | `~/Library/Application Support/Flackey/flackey.log` |
 
-If something goes wrong, use **Report a bug** (in the sidebar, or Settings › Help). It opens an email to
-the developer with your description and a zip of the log and system details, with personal information
-redacted. If the app will not start at all, send that log file instead — it is where any crash on
+If something goes wrong, use **Report a bug** (in the sidebar, or Settings › Advanced). When you press
+**Send**, your description and a zip of the log and system details, with personal information redacted, go
+straight to the developer. If the server can't be reached, the app offers an email with the zip instead.
+If the app will not start at all, send that log file instead — it is where any crash on
 startup ends up, since the app has no console to print to.
 
 ## Updating
 
-Flackey checks for new versions (Settings › Updates; the check can be turned off). When one is out,
+Flackey checks for new versions (you can turn the check off in Settings › Advanced). When one is out,
 **Update** downloads it, checks its signature, and swaps it in; Flackey closes and reopens on the new
 version.
 

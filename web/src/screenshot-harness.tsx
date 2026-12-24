@@ -177,7 +177,7 @@ function stageBundles(): Bundle[] {
    `status` event, so the harness has to send one -- without it that row draws an empty platter and the
    screenshot shows a batch with nothing visibly moving in it. */
 const stageProgress = (requestId: number) => ({
-  request_id: requestId, bytes: 18_400_000, size: 42_100_000, peer: 'goadealer', pct: 43,
+  request_id: requestId, bytes: 18_400_000, size: 42_100_000, peer: 'peer-charlie', pct: 43,
   speed_bps: 1_200_000, pick: 1, state: 'InProgress',
 })
 
@@ -208,7 +208,7 @@ const layoutRows = (): Bundle[] => {
    frame at all, which is a fetching row the worker has not reported a transfer for yet. */
 const layoutProgress = () => {
   const id = (title: string) => layout.find(b => b.request.query_title === title)!.request.id
-  const base = { peer: 'https://rawzik.com', pick: 1, speed_bps: 0 }
+  const base = { peer: 'https://example.com', pick: 1, speed_bps: 0 }
   return [
     { ...base, request_id: id('Moon Disco'), bytes: 0, size: 58_900_000, pct: 0, state: 'InProgress' },
     { ...base, request_id: id('Birth Of Light'), bytes: 23_600_000, size: 58_900_000, pct: 40, speed_bps: 1_100_000, state: 'InProgress' },
@@ -459,14 +459,14 @@ function scenarioSetup() {
       // Echoes what was saved, so the folder layout and format choices can be clicked through for a picture.
       vi_spy(api, 'saveSettings', async (library_root: string, extra = {}) => ({ ...panel, library_root, ...extra }))
       vi_spy(api, 'health', async () => health({ telegram_authorized: !signedOut,
-        lossless: { enabled: true, provider: { name: 'slskd', status: 'ok', username: 'saffrontempo0147' },
+        lossless: { enabled: true, provider: { name: 'slskd', status: 'ok', username: 'demo-dj' },
           fpcalc: true, attempts_24h: {}, raw_mb: 0 },
         sharing: { port: 50300, enabled: true, checking: false, mapping: portClosed ? null : 'natpmp',
-          reachable: !portClosed, public_ip: portClosed ? '185.220.101.7' : null, lan_ip: '10.0.0.5',
+          reachable: !portClosed, public_ip: portClosed ? '203.0.113.7' : null, lan_ip: '10.0.0.5',
           gateway: '10.0.0.1', checked_at: null, error: null, closed_confirmed: portClosed } as SharingState }))
       vi_spy(api, 'library', async () => [])
       vi_spy(api, 'telegramStatus', async () => ({ authorized: !signedOut, configured: true,
-        phone_masked: signedOut ? null : '+97 •••• ••79' }))
+        phone_masked: signedOut ? null : '+44 •••• ••21' }))
       vi_spy(api, 'pickFolderAvailable', async () => ({ available: true }))
       vi_spy(api, 'update', async () => ({ ok: true, current: '0.1.4', newer: false, available: false,
         latest: '0.1.4', url: null, release_url: null, size: null, size_label: null,
@@ -609,12 +609,12 @@ function usageStats() {
 const playlist: Playlist = { id: 1, source_url: 'https://open.spotify.com/playlist/x', name: 'Goa Set',
   created_at: '', updated_at: '', track_ids: [1], track_positions: [1], file: '/lib/Playlists/Goa Set.m3u8' }
 
-/* The owner's real sidebar after a run of album links: enough rows to overflow a laptop window. */
-const albumNames = ['Macrophage', 'Secret Original Sounds', 'Paranormal', 'Drosophila', 'Nothing But a Dream', 'Multimoods',
-  'Eternal Freedom', 'Astral Experience', 'Dancing Galaxy', 'Trust In Trance', 'Another World', 'Music for the Rising',
-  'Earth Moving The Sun', 'From Other Space', 'Goasia - Dancing', 'Dancing With The Moon', 'Brand New Download']
+/* An invented sidebar after a run of album links: enough rows to overflow a laptop window. */
+const albumNames = ['Paper Moons', 'Harbour Lights', 'Night Swim', 'Glasshouse', 'Low Tide', 'Copper Sky',
+  'Borrowed Light', 'A Long Night in the City', 'Slow Orbit', 'Second Summer', 'Salt and Static', 'Music for Empty Rooms',
+  'The Quiet Hour', 'North of Here', 'Night Signals - Lantern', 'Walking With the Tide', 'Example Album']
 const manyPlaylists: Playlist[] = [
-  ...['Goa for good mood', 'My Playlist #14', 'Old Goa Trance', 'Filteria Boom 2016'].map((name, i) => ({ ...playlist, id: 100 + i, name,
+  ...['Friday warm-up', 'Peak time', 'Sunrise set', 'Closing hour'].map((name, i) => ({ ...playlist, id: 100 + i, name,
     source_url: `https://open.spotify.com/playlist/${i}`, file: `/lib/Playlists/${name}.m3u8` })),
   ...albumNames.map((name, i) => ({ ...playlist, id: 200 + i, name: `Album - ${name}`, source_url: `https://open.spotify.com/album/${i}`,
     created_at: `2026-09-${String(i + 1).padStart(2, '0')}T12:00:00`, file: `/lib/Playlists/Album - ${name}.m3u8` })),
@@ -622,16 +622,16 @@ const manyPlaylists: Playlist[] = [
 
 const sent = (peer: string, file: string, mb: number, state = 'Completed, Succeeded') => ({ id: `${peer}-${file}`, peer, file,
   folder: 'DJ Library', size: mb * 1e6, bytes: mb * 1e6, pct: 100, state, speed_bps: 0, started_at: null, ended_at: null })
-const robsono = ['Dynamix - The Rezistor.aiff', 'Mindsphere - Back To The Roots.aiff', 'Afgin - Astral Experience.aiff',
-  'Afgin - Electric Outburst.aiff', 'Afgin - Inner Peace.aiff', 'Afgin - Spirit Valley.aiff', 'Afgin - Echoes.aiff',
-  'Afgin - Lost In Time.aiff', 'Afgin - Moon Disco.aiff']
+const finishedUploads = ['Example Artist - Glasshouse.aiff', 'Second Artist - Summer.aiff', 'Night Signals - Tidal.aiff',
+  'Night Signals - Lantern.aiff', 'Night Signals - Undertow.aiff', 'Night Signals - Breakwater.aiff', 'Night Signals - Drift.aiff',
+  'Night Signals - Moonrise.aiff', 'Night Signals - Low Water.aiff']
 const uploadFeed = { enabled: true, provider: 'soulseek', error: null,
   uploads: [
-    { id: 'p1', peer: 'kalimba_77', file: 'Hallucinogen - Orphic Thrench.aiff', folder: 'Hallucinogen', size: 51.2e6, bytes: 25.6e6,
+    { id: 'p1', peer: 'peer-alpha', file: 'Example Artist - A Long Night in the City.aiff', folder: 'Example Artist', size: 51.2e6, bytes: 25.6e6,
       pct: 50, state: 'InProgress', speed_bps: 3.4e6, started_at: null, ended_at: null },
-    sent('kalimba_77', 'Hallucinogen - LSD.aiff', 88),
-    ...robsono.map((f, i) => sent('robsono', f, 72 + i * 7)),
-    sent('robsono', 'Afgin - Sun Of The Sun.aiff', 91, 'Completed, Errored'),
+    sent('peer-alpha', 'Example Artist - Second Light.aiff', 88),
+    ...finishedUploads.map((f, i) => sent('peer-bravo', f, 72 + i * 7)),
+    sent('peer-bravo', 'Night Signals - Slack Tide.aiff', 91, 'Completed, Errored'),
   ],
   summary: { total: 12, active: 1, completed: 11, peers: 2, bytes: 1.02e9 } }
 

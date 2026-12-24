@@ -352,7 +352,7 @@ const PHASE_TEXT: Record<string, string> = {
 }
 
 /** A Soulseek username as the row prints it. Some people name themselves after a website
- *  ("https://www.rawzik.com/"), which on the row reads as a link and eats the narrow text column, so the
+ *  ("https://www.example.com/"), which on the row reads as a link and eats the narrow text column, so the
  *  scheme, a leading www. and a trailing slash go. Any other username is shown exactly as it is spelled. */
 export const peerName = (peer: string): string => {
   const bare = peer.trim().replace(/^https?:\/\/(?:www\.)?/i, '')

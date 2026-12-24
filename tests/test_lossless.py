@@ -448,14 +448,14 @@ def test_a_bare_extended_is_filed_as_the_extended_mix_and_a_mashup_is_no_extende
 # A peer that took a pick and sent nothing cools off across requests (`Store.peer_never_sent`): ranked
 # below every other copy as good as its own, never rejected.
 def test_a_cooling_peer_goes_after_an_equally_good_copy_from_anyone_else():
-    ad = mk(username="https://rawzik.com", queue_length=0, upload_speed_bps=9_000_000)
+    ad = mk(username="https://example.com", queue_length=0, upload_speed_bps=9_000_000)
     other = mk(username="other", queue_length=3, upload_speed_bps=500_000)
-    report = pick([ad, other], REF, PickPolicy(cooling_users=frozenset({"https://rawzik.com"})))
-    assert [f.username for f in report.survivors] == ["other", "https://rawzik.com"]
+    report = pick([ad, other], REF, PickPolicy(cooling_users=frozenset({"https://example.com"})))
+    assert [f.username for f in report.survivors] == ["other", "https://example.com"]
     assert report.summary == ("2 files: chose other (slot, q3, flac); "
-                              "held back https://rawzik.com (sent nothing lately)")
+                              "held back https://example.com (sent nothing lately)")
     # Without the memory the advertiser's free slot and empty queue win, as they did 46 times.
-    assert pick([ad, other], REF, PickPolicy()).chosen.username == "https://rawzik.com"
+    assert pick([ad, other], REF, PickPolicy()).chosen.username == "https://example.com"
 
 
 def test_a_cooling_peer_is_still_tried_when_it_is_the_only_copy():

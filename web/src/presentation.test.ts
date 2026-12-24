@@ -834,8 +834,8 @@ describe('a running transfer shows where it has got to', () => {
   it('says it is asking for the file while the peer has not answered yet', () => {
     // slskd's "Requested" and "Initializing": no queue and no bytes yet. "0.0 MB of 93.0 MB" there looked frozen.
     for (const state of ['Requested', 'Initializing', '']) {
-      const v = presentRow(fetching, { ...opts, fetchProgress: [p({ peer: 'https://rawzik.com', state, bytes: 0, pct: 0 })] as never })
-      expect(v.progress).toEqual({ pct: null, label: 'Asking rawzik.com to send it' })
+      const v = presentRow(fetching, { ...opts, fetchProgress: [p({ peer: 'https://example.com', state, bytes: 0, pct: 0 })] as never })
+      expect(v.progress).toEqual({ pct: null, label: 'Asking example.com to send it' })
     }
     // Once the transfer is under way the bar fills, even before its first byte lands.
     const started = presentRow(fetching, { ...opts, fetchProgress: [p({ state: 'InProgress', bytes: 0, pct: 0, speed_bps: 0 })] as never })
@@ -843,15 +843,15 @@ describe('a running transfer shows where it has got to', () => {
   })
 
   it('shows a peer named after a website as a plain name, not a link', () => {
-    const v = presentRow(fetching, { ...opts, fetchProgress: [p({ peer: 'https://www.rawzik.com/' })] as never })
-    expect(v.progress?.label).toBe('21.0 MB of 42.0 MB from rawzik.com · 1.4 MB/s')
-    const q = presentRow(fetching, { ...opts, fetchProgress: [p({ peer: 'http://rawzik.com', state: 'Queued, Remotely' })] as never })
-    expect(q.progress?.label).toBe("Queued on rawzik.com's side · waiting for them to start")
+    const v = presentRow(fetching, { ...opts, fetchProgress: [p({ peer: 'https://www.example.com/' })] as never })
+    expect(v.progress?.label).toBe('21.0 MB of 42.0 MB from example.com · 1.4 MB/s')
+    const q = presentRow(fetching, { ...opts, fetchProgress: [p({ peer: 'http://example.com', state: 'Queued, Remotely' })] as never })
+    expect(q.progress?.label).toBe("Queued on example.com's side · waiting for them to start")
   })
 
   it('leaves an ordinary username exactly as it is spelled', () => {
     expect(peerName('DJ_www.Shadow/')).toBe('DJ_www.Shadow/')
-    expect(peerName('goadealer')).toBe('goadealer')
+    expect(peerName('peer-charlie')).toBe('peer-charlie')
     expect(peerName('https://')).toBe('https://')
   })
 

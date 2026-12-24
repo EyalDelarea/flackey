@@ -25,12 +25,14 @@ certutil -hashfile Flackey-Setup.exe SHA256
 | | |
 |---|---|
 | The app | `%LOCALAPPDATA%\Programs\Flackey` |
-| Your music | `Music\DJ Library` in your user folder — one folder per artist by default (Settings › Library › Folder layout) |
+| Your music | `Music\DJ Library` in your user folder — one folder per artist by default (Settings › Library › More library options › Folder layout) |
 | Settings and database | `%APPDATA%\Flackey` |
 | The log | `%APPDATA%\Flackey\flackey.log` |
 
-If something goes wrong, use **Report a bug** (in the sidebar, or Settings › Help): it opens an email to the
-developer with a redacted zip of the log and system details. If the app will not start, send that log file.
+If something goes wrong, use **Report a bug** (in the sidebar, or Settings › Advanced). When you press
+**Send**, your description and a redacted zip of the log and system details go straight to the developer. If
+the server can't be reached, the app offers an email with the zip instead. If the app will not start, send
+that log file.
 
 ## Updating and uninstalling
 

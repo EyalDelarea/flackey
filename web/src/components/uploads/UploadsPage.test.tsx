@@ -101,7 +101,7 @@ it('does not let a slow, older answer replace a newer one, or land after the pag
   } finally { vi.useRealTimers() }
 })
 
-const up = (over: Partial<import('../../api').Upload>) => ({ id: null, peer: 'robsono', file: 'x.aiff', folder: 'DJ Library', size: 72_000_000,
+const up = (over: Partial<import('../../api').Upload>) => ({ id: null, peer: 'peer-bravo', file: 'x.aiff', folder: 'DJ Library', size: 72_000_000,
   bytes: 72_000_000, pct: 100, state: 'Completed, Succeeded', speed_bps: 0, started_at: null, ended_at: null, ...over })
 
 it('groups uploads by person: one header with the count and total, compact finished rows, a bar only while sending', async () => {
@@ -113,11 +113,11 @@ it('groups uploads by person: one header with the count and total, compact finis
   ]
   serve(feed({ uploads, summary: { total: 8, active: 1, completed: 7, peers: 2, bytes: 0 } }))
   const { container } = render(<UploadsPage />)
-  await waitFor(() => expect(screen.getByText('robsono')).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByText('peer-bravo')).toBeInTheDocument())
   // Named once per person, not on every row, and whoever is sending right now comes first.
-  expect(screen.getAllByText('robsono')).toHaveLength(1)
+  expect(screen.getAllByText('peer-bravo')).toHaveLength(1)
   const heads = [...container.querySelectorAll('.up-head .who')].map(e => e.textContent)
-  expect(heads).toEqual(['peer-alpha', 'robsono'])
+  expect(heads).toEqual(['peer-alpha', 'peer-bravo'])
   expect(screen.getByText('7 files · 504 MB')).toBeInTheDocument()
   // Only the sending file draws a bar; finished ones get a tick, and a failed one says how it ended.
   expect(container.querySelectorAll('.up-bar')).toHaveLength(1)

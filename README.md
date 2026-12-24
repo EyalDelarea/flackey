@@ -1,14 +1,17 @@
 # 🎧 Flackey
 
-**Paste a link. Get the FLAC.** Flackey is a dark, pro-audio-style desktop app
-for Mac and Windows that turns a YouTube, YouTube Music or Spotify link into a
-tagged, Rekordbox-ready track in your DJ library — automatically.
+**Flackey does the digging. You do the mixing.** Paste a YouTube or Spotify
+link and Flackey hunts down the track, checks that a lossless file really is
+lossless, and files it in your library, tagged and ready for Rekordbox.
 
-Paste the link into the app; a worker running on your computer matches the track
-on Deezer, fetches it from Soulseek (lossless) or through a Telegram source bot
-(using your own accounts), checks it is 320 kbps or better with no sign of a lower-bitrate source, tags it from Deezer and Discogs and
-files it in your DJ Library (by default one folder per artist,
-`~/Music/DJ Library/<Artist>/`), and writes M3U8 playlists for Rekordbox import.
+It is a desktop app for Mac and Windows, and YouTube Music links work too. A
+worker running on your computer matches the track on Deezer and fetches it from
+Soulseek (lossless) or through a Telegram source bot, using your own accounts.
+It takes 320 kbps or better, refuses a file that shows clear signs of a
+lower-bitrate source, and marks a file as unverified when it can't be sure.
+Tags come from Deezer and Discogs, tracks go in your DJ Library (by default one
+folder per artist, `~/Music/DJ Library/<Artist>/`), and playlists are written as
+M3U8 for Rekordbox import.
 BPM and key are left to Rekordbox's analysis; genre and label are in the tags.
 When it finds a longer extended or club mix of a track, it offers it, and one click swaps it in.
 
@@ -18,7 +21,7 @@ When it finds a longer extended or club mix of a track, it offers it, and one cl
   <a href="https://github.com/EyalDelarea/flackey/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/EyalDelarea/flackey"></a>
   <a href="https://github.com/EyalDelarea/flackey/releases"><img alt="GitHub All Releases" src="https://img.shields.io/github/downloads/EyalDelarea/flackey/total"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue.svg"></a>
-  <img alt="Platform" src="https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon)%20%7C%20Windows%20x64-lightgrey">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon%20%2B%20Intel)%20%7C%20Windows%20x64-lightgrey">
 </p>
 
 <p align="center">
@@ -62,28 +65,35 @@ Once installed, Flackey updates itself from inside the app. Everything from
 <tr>
 <td width="50%">
 <img src="docs/img/readme/settings.png" alt="Settings screen">
-<br>Connections, library folder, folder layout and file format, all in one place.
+<br>Connections, library, updates and privacy, all in one place.
 </td>
 <td width="50%">
-<img src="docs/img/readme/rekordbox-guide.png" alt="In-app Rekordbox import guide">
-<br>The app tells you exactly how to get tracks into Rekordbox.
+<img src="docs/img/readme/rekordbox-guide.png" alt="Library page with a card for the new tracks to import into Rekordbox">
+<br>The app tells you exactly how to get your new tracks into Rekordbox.
 </td>
 </tr>
 </table>
 
 ## 🎛️ Features
 
-- **Your folder layout.** Settings › Library › Folder layout files new tracks by artist (the default),
-  by date (a folder per month or per day) or all in one folder. Changing it never moves tracks already
-  filed, so Rekordbox doesn't lose them.
+- **Waiting for a copy.** When nobody is sharing a track, Flackey looks again every six hours for
+  three days and sends you a notification when it lands.
+- **Why we trust this file.** Click a track in the Library to see what was checked and the results, and to
+  check the file again.
+- **Your folder layout.** Settings › Library › More library options › Folder layout files new tracks by
+  artist (the default), by date (a folder per month or per day) or all in one folder. Changing it never moves
+  tracks already filed, so Rekordbox doesn't lose them.
 - **Your file format.** Lossless copies are filed as AIFF, WAV or FLAC (AIFF by default on a Mac, FLAC on
   Windows).
 - **Playlists sidebar.** The Library page lists every playlist next to your tracks, groups album
   playlists together, scrolls on its own, and has a search box to find one.
 - **Signed self-update.** Flackey checks for a new version (you can turn the check off) and installs it
   from inside the app. Every update is checked against an Ed25519 signature before it is installed.
-- **In-app bug reports.** Help › Report a bug (also in the sidebar) sends your description, plus a zip of
-  the log and system details with personal information redacted, straight to the developer when you press
+- **Optional usage stats.** Off unless you turn them on. They are short facts about how the app
+  is doing, including your system, settings and library size (as a range), and never song names, links or files.
+  [What they contain](https://eyaldelarea.github.io/flackey/privacy.html).
+- **In-app bug reports.** Report a bug (in the sidebar, or Settings › Advanced) sends your description, plus a zip
+  of the log and system details with personal information redacted, straight to the developer when you press
   Send. Reports are kept 90 days. If the server can't be reached, it offers an email with the zip instead.
 
 ## 🧰 Run from a checkout
