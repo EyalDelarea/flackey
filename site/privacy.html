@@ -82,102 +82,122 @@
 
           <section aria-labelledby="p-what">
             <h2 id="p-what">What is sent</h2>
-            <p>Short, fixed facts about how the app is doing:</p>
+            <p>
+              Short, fixed facts: the kind of computer you have, a few of your
+              settings, what you did in Flackey and how it went, but never
+              which music.
+            </p>
             <ul>
               <li>
-                <strong>Your setup:</strong> the Flackey version, your
-                operating system and its major version, whether the computer
-                is Apple silicon/ARM or Intel/AMD, how Flackey was
-                installed, whether the audio tools it uses (ffmpeg and fpcalc)
-                are there, and how long ago you turned stats on, as one of
-                four ranges from under a week to 3 months or more.
+                <strong>Your computer and Flackey</strong><br />
+                The Flackey version, your operating system and its major
+                version, whether the computer is Apple silicon/ARM or
+                Intel/AMD, how Flackey was installed, and whether the audio
+                tools it uses (ffmpeg and fpcalc) are there. How long ago you
+                turned stats on, as one of four ranges from under a week to 3
+                months or more.
               </li>
               <li>
-                <strong>Setup and settings:</strong> which setup steps you
-                saw, finished, skipped or went back from, how long they took,
-                and whether you were reconnecting an account; and your choices
-                for file format, library folder layout, extended mixes and
-                automatic update checks.
+                <strong>Setup and settings</strong><br />
+                Which setup steps you saw, finished, skipped or went back from,
+                how long they took, and whether you were reconnecting an
+                account. Your choices for file format, library folder layout,
+                extended mixes and automatic update checks.
               </li>
               <li>
-                <strong>Downloads:</strong> the kind of request (a YouTube
-                or Spotify track or playlist), where you added it and a
-                playlist’s size; whether it finished or failed, at which step
-                and why (a fixed code), which download route it took, how long
-                it took, and how many tries and checks it needed; the file
-                format it came in and was filed in; and where its tags came
-                from.
+                <strong>Downloads</strong><br />
+                The kind of request (a YouTube or Spotify track or playlist),
+                where you added it and a playlist’s size. Whether it finished
+                or failed, at which step and why (a fixed code), which download
+                route it took, how long it took, and how many tries and checks
+                it needed. The file format it came in and was filed in, and
+                where its tags came from.
               </li>
               <li>
-                <strong>Choosing a version:</strong> whether Flackey asked you
-                to choose and, if so, whether you picked or cancelled, the
-                place of your pick in the list, how many there were, how well
-                the best one matched, and how long the question waited.
+                <strong>Choosing a version</strong><br />
+                Whether Flackey asked you to choose and, if so, whether you
+                picked or cancelled. The place of your pick in the list, how
+                many there were, how well the best one matched, and how long
+                the question waited.
               </li>
               <li>
-                <strong>Soulseek tries:</strong> how each one ended, how many
-                files the search found, how many were tried, how many were too
-                slow and whether a slow one was used anyway, how long each part
-                took, the speed, the file’s size, whether your disk was full,
-                and how closely the audio matched.
+                <strong>Soulseek tries</strong><br />
+                How each one ended, how many files the search found, how many
+                were tried, how many were too slow and whether a slow one was
+                used anyway. How long each part took, the speed, the file’s
+                size, whether your disk was full, and how closely the audio
+                matched.
               </li>
               <li>
-                <strong>Quality checks:</strong> the result, a fixed code for why a file was
-                refused, the claimed file format, and the sample rate and bit
-                depth in broad groups; which signs of a lossy copy or a damaged
-                file it found, how strong they were and in how much of the file,
-                and at what pitch the sound cuts off; the kind of program
-                that encoded the file, and whether its block size is unusual;
-                and which file in line it was, which version and rules of the
-                check ran, and how long it took.
+                <strong>Quality checks</strong><br />
+                The result, a fixed code for why a file was refused, the
+                claimed file format, and the sample rate and bit depth in broad
+                groups. Which signs of a lossy copy or a damaged file it found,
+                how strong they were and in how much of the file, and at what
+                pitch the sound cuts off. The kind of program that encoded the
+                file, and whether its block size is unusual. Which file in line
+                it was, which version and rules of the check ran, and how long
+                it took.
               </li>
               <li>
-                <strong>Health:</strong> whether Soulseek and Telegram are connected, for how much of the day, and
-                whether Soulseek’s port is open, and if not, why; whether
-                Telegram’s bot sent a file or why not (a fixed code, never its
-                words), and how long that took; how long the app ran, how often
-                it started and crashed, how many downloads ended that day, and
-                how many reports were lost.
+                <strong>Extended mixes</strong><br />
+                When Flackey finds a longer mix, whether it is called
+                “extended” or “club mix”, how much longer it is and your
+                track’s length. Whether you took it or kept yours, and how that
+                went.
               </li>
               <li>
-                <strong>Errors:</strong> the type of error, which part of the
-                app hit it, whether it was fatal, and where in
-                Flackey’s own code it happened or, if it wasn’t in Flackey’s
-                code, the name of the component it came from. Never the error
-                message.
+                <strong>Your actions and library</strong><br />
+                What you did with a download, such as retry, clear or keep
+                anyway, the step it was at, how many downloads that covered and
+                whether it worked. What the check had found in a refused file
+                you keep. Your library’s size, as a range.
               </li>
               <li>
-                <strong>Updates:</strong> whether an update check, download
-                or install worked and, if not, why (a fixed code); whether it started by itself or by you, how long
-                it took as a range, and the Flackey version it was updating to;
-                and, after an update, the version you updated from.
+                <strong>Connections</strong><br />
+                Whether Soulseek and Telegram are connected, and for how much
+                of the day. Whether Soulseek’s port is open and reachable and,
+                if not, why.
               </li>
               <li>
-                <strong>Your actions and library:</strong> what you did with a
-                download, such as retry, clear or keep anyway, the step it was
-                at, how many downloads that covered and whether it worked; what
-                the check had found in a refused file you keep; your library’s
-                size as a range; and whether Soulseek’s port is reachable.
+                <strong>Telegram’s bot</strong><br />
+                Whether it sent a file or why not (a fixed code, never its
+                words), whether that was about the search or the file, and how
+                long it took.
               </li>
               <li>
-                <strong>Extended mixes:</strong> when Flackey finds a longer
-                mix, whether it is called “extended” or “club mix”, how much
-                longer it is and your track’s length; whether you took it or
-                kept yours, and how that went.
+                <strong>Running the app</strong><br />
+                How long the app ran, how often it started and crashed, how
+                many downloads ended that day, and how many reports were lost.
+              </li>
+              <li>
+                <strong>Errors</strong><br />
+                The type of error, which part of the app hit it, and whether it
+                was fatal. Where in Flackey’s own code it happened or, if it
+                wasn’t in Flackey’s code, the name of the component it came
+                from. Never the error message.
+              </li>
+              <li>
+                <strong>Updates</strong><br />
+                Whether an update check, download or install worked and, if
+                not, why (a fixed code). Whether it started by itself or by
+                you, how long it took, and the Flackey version it was updating
+                to. After an update, the version you updated from.
+              </li>
+              <li>
+                <strong>On every report</strong><br />
+                Its date (the day, never the time) and its number in the order
+                reports were made. Each batch of reports carries the version of
+                the report format and a key that is the same in every copy of
+                that Flackey version.
+              </li>
+              <li>
+                <strong>Ranges and counts</strong><br />
+                Measurements, like times, sizes, speeds and scores, are sent as
+                ranges like “1-5s”. Small counts, like how many times a
+                download was retried, are sent as exact numbers.
               </li>
             </ul>
-            <p>
-              Every report carries its date (the day, never the time) and its
-              number in the order reports were made. Each batch of reports
-              carries the version of the report format and a key that is the
-              same in every copy of that Flackey version.
-            </p>
-            <p>
-              Measurements, like times, sizes, speeds and scores, are sent as
-              ranges like “1-5s”. Small counts,
-              like how many times a download was retried, are sent as exact
-              numbers.
-            </p>
             <p>
               <strong>Never sent:</strong> song, artist or label names, search
               text, links, file names or folders, your Soulseek or Telegram
@@ -254,8 +274,19 @@
               <li>
                 After that we keep only daily totals for groups of
                 <strong>5 or more</strong> installs, with no ID, for up to
-                <strong>2 years</strong>. We also keep a daily count of how many
-                reports of each kind arrived, with no ID, for up to 2 years.
+                <strong>2 years</strong>.
+              </li>
+              <li>
+                For <strong>7 days</strong> we also keep totals for each minute,
+                with no ID, however few installs they cover: how many reports
+                arrived, by Flackey version and how it was installed, and how
+                many requests came in, how big they were and what became of
+                them.
+              </li>
+              <li>
+                Next to the hash of your secret, the server keeps a hash of your
+                ID and the time that ID first sent reports, until the last of its
+                reports is deleted.
               </li>
               <li>We don’t make backups of the detailed reports.</li>
             </ul>
