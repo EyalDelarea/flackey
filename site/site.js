@@ -415,8 +415,9 @@ if (wnGrid && "IntersectionObserver" in window && !matchMedia("(prefers-reduced-
   };
 
   const tick = (now) => {
-    // A hidden tab gets no frames; coming back to one must not skip ahead.
-    const dt = Math.min(now - last, 100) / 1000;
+    // A hidden tab gets no frames; coming back to one must not skip ahead. And a frame's
+    // own time can be earlier than the clock read that asked for it (Firefox): never go back.
+    const dt = Math.max(0, Math.min(now - last, 100)) / 1000;
     last = now;
     live.t += dt;
     const { story, t } = live;
@@ -1216,7 +1217,7 @@ if (inspect) {
   let pending = null; // { file, at }: the next run, once the last one has faded out
 
   const loop = (now) => {
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); // never back: see the cards' clock
     last = now;
     if (playing) {
       elapsed = Math.min(T.end, elapsed + dt);
