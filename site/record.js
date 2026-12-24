@@ -677,7 +677,8 @@
       const past = last === null ? 16 : Math.min(100, now - last);
       page.scroll = scrollY;
       if (Math.abs(page.scroll - s) > 0.4) moved = now;
-      const busy = clock < TAKE || now - moved < 500;
+      // The opening runs its course either way, but only takes every frame while it is on screen.
+      const busy = (clock < TAKE && page.scroll < page.height) || now - moved < 500;
       // Hold the frame rate by giving up sharpness first, one step at a time.
       if (last !== null && busy && !timer) {
         slow = past > 24 ? slow + 1 : Math.max(0, slow - 0.25);
