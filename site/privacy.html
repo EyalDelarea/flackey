@@ -35,8 +35,8 @@
       <a class="button compact" href="index.html#download">Download</a>
     </header>
     <main>
-      <!-- Every claim here is checked against the Flackey v0.7.0 tag (UsageStatsAsk.tsx,
-           UsageStatsCatalog.tsx, PrivacySection.tsx, telemetry_schema_v1.json) and the stats server's
+      <!-- Every claim here is checked against the Flackey v0.8.7 tag (WelcomeStep.tsx, UsageStatsAsk.tsx,
+           UsageStatsCatalog.tsx, PrivacySection.tsx, telemetry_schema_v2.json) and the stats server's
            database migrations and hourly cleanup job. Recheck when either changes. -->
       <article class="privacy wrap" id="privacy" aria-labelledby="privacy-title">
         <div class="privacy-head">
@@ -45,10 +45,10 @@
           <p class="section-intro">
             Flackey can share usage stats that help us find out why downloads
             fail. They are off unless you turn them on. We can’t see what you
-            download: we only get counts like “a Soulseek search found nothing”,
+            download: we get short facts like “a Soulseek search found nothing”,
             never song names, links or files.
           </p>
-          <p class="privacy-updated">Applies from Flackey 0.7.0, the first version with usage stats.</p>
+          <p class="privacy-updated">Checked against Flackey 0.8.7. Usage stats first came in 0.7.0.</p>
         </div>
 
         <div class="privacy-body">
@@ -57,13 +57,16 @@
             <p>
               Setup’s Welcome screen shows a note from me, “Hey! Eyal here 👋”,
               asking you to share usage stats, with two equal answers, and neither is picked for you. If you already use
-              Flackey, it shows the same note on the main screen until you answer. Not now,
+              Flackey, or skip the question in setup, the main screen shows the same note
+              until you answer or close it, with <strong>Share usage stats</strong> as a
+              highlighted button and <strong>Not now</strong> as a plain one. Not now,
               closing the question or not answering all leave stats off.
             </p>
             <p>
               You can change your mind at any time in
               <strong>Settings › Privacy</strong>. While stats are off,
-              nothing is collected or sent.
+              nothing is collected, and nothing is sent except a request to
+              delete what was sent before.
             </p>
           </section>
 
@@ -83,8 +86,8 @@
                 save in or how your library folders are laid out.
               </li>
               <li>
-                <strong>Downloads:</strong> the kind of request (typed text, or
-                a YouTube or Spotify track or playlist), whether it finished or
+                <strong>Downloads:</strong> the kind of request (a YouTube
+                or Spotify track or playlist), whether it finished or
                 failed, at which step, and which download route it took.
               </li>
               <li>
@@ -101,7 +104,9 @@
               </li>
               <li>
                 <strong>Errors:</strong> the type of error and where in
-                Flackey’s own code it happened. Never the error message.
+                Flackey’s own code it happened or, if it wasn’t in Flackey’s
+                code, the name of the component it came from. Never the error
+                message.
               </li>
               <li>
                 <strong>Updates:</strong> whether an update check, download
@@ -221,7 +226,8 @@
                 where it stands.
               </li>
               <li>
-                The server keeps a hash of the deleted ID for 30 days, so it can
+                The server keeps a hash of the deleted ID and one of its secret
+                for 30 days, so it can
                 finish the job and drop any late reports sent under that ID.
               </li>
               <li>
