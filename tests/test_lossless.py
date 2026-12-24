@@ -242,11 +242,11 @@ def test_the_right_song_from_an_idle_peer_beats_other_songs_that_name_the_versio
     other songs from the busy peer came before the right song, and every retry waited out the same queue."""
     ref = Reference(artist="Hallucinogen", title="Alpha Centauri", mix_name="Remastered 2024", duration_s=617,
                     deezer_id=None, requested_duration_s=617)
-    busy = {"username": "NuagistTurtleize", "queue_length": 222}
+    busy = {"username": "NorvikPelicanoid", "queue_length": 222}
     files = [mk(path="x\\03-hallucinogen-alpha_centauri_(remastered_2024).flac", length_s=616, **busy),
              mk(path="x\\05-hallucinogen-shamanix_(remastered_2024).flac", length_s=599, **busy),
              mk(path="x\\14-hallucinogen-gamma_goblins_pt_2_(remastered_2024).flac", length_s=527, **busy),
-             mk(path="x\\03. Hallucinogen - Alpha Centauri (Remastered).flac", length_s=616, username="Ben_DeRoy")]
+             mk(path="x\\03. Hallucinogen - Alpha Centauri (Remastered).flac", length_s=616, username="Bex_LaVon")]
     survivors = pick(files, ref, PickPolicy()).survivors
     assert all("alpha" in f.name.lower() for f in survivors[:2])
 
