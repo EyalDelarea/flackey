@@ -34,8 +34,9 @@ Get the latest version from **[eyaldelarea.github.io/flackey](https://eyaldelare
 [releases page](https://github.com/EyalDelarea/flackey/releases). The setup screen does the rest.
 
 - **Mac** (macOS 12 or newer): open `Flackey.pkg` on an Apple Silicon Mac, `Flackey-Intel.pkg` on an Intel Mac. The installer isn't signed with an Apple
-  Developer ID, so macOS may block it the first time. Open **System Settings › Privacy & Security** and
-  click **Open Anyway**, or on macOS 14 and earlier control-click `Flackey.pkg` and choose **Open**.
+  Developer ID, so macOS blocks it the first time. On macOS 15 or later, click **Done** (not **Move to Trash**,
+  which deletes the installer), then open **System Settings › Privacy & Security** and click **Open Anyway**.
+  On macOS 12, 13 or 14, control-click the installer, choose **Open**, then click **Open** again.
   Step-by-step: [`packaging/README-for-friends.md`](packaging/README-for-friends.md).
 - **Windows** (64-bit Windows 10 or 11): run `Flackey-Setup.exe`. SmartScreen will probably say "Windows
   protected your PC"; click **More info**, then **Run anyway**. Step-by-step:

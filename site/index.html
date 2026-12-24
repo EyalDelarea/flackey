@@ -905,8 +905,17 @@
               <h4>macOS will say it can’t verify Flackey</h4>
               <p>
                 Flackey isn’t notarized yet, which needs a paid Apple Developer
-                account. macOS blocks anything unnotarized by default, so you’ll
-                see this the first time you open the installer:
+                account. macOS blocks anything unnotarized by default, and what to
+                do depends on your version.
+              </p>
+              <p>
+                <strong>macOS 12, 13 or 14:</strong> in your Downloads folder,
+                control-click the installer and choose <strong>Open</strong>, then
+                click <strong>Open</strong> again. The installer then runs normally.
+              </p>
+              <p>
+                <strong>macOS 15 or later:</strong> you’ll see this the first time
+                you open the installer:
               </p>
               <!-- A plain diagram of the system dialog, drawn rather than
                    screenshotted, so the one destructive button can be called out
@@ -953,11 +962,6 @@
                 something. Double-click <strong>Flackey.pkg</strong> again, click
                 <strong>Done</strong>, and go straight back to Privacy &amp;
                 Security.
-              </p>
-              <p class="gk-note">
-                On macOS 14 and earlier you could control-click the installer and
-                choose Open. macOS 15 removed that, so Privacy &amp; Security is
-                now the only route.
               </p>
               <p class="gk-note">
                 Rather not take our word for it? Flackey is open source — you can

@@ -2927,6 +2927,9 @@ html:not(.has-record) .opening-shot::after {
 .gatekeeper > p {
   color: var(--silver);
 }
+.gatekeeper > p + p:not(.gk-note) {
+  margin-top: 14px;
+}
 .gatekeeper > .gk-lead {
   margin-bottom: 4px;
   color: var(--ivory);
