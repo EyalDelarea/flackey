@@ -336,6 +336,27 @@ async def test_desktop_window_url_uses_the_exact_host_the_server_bound_to(tmp_pa
         await asyncio.wait_for(task, 5.0)
 
 
+@pytest.mark.parametrize("setup_done", [False, True])
+async def test_the_window_learns_whether_setup_is_done_before_it_opens(tmp_path, setup_done):
+    from flackey.app import ServerHandle, run
+    from flackey.config import Settings
+    from flackey.store import Store
+
+    settings = Settings(_env_file=None, data_dir=tmp_path / "data", library_root=tmp_path / "lib",
+                        web_port=0, source_enabled=False)
+    if setup_done:
+        settings.data_dir.mkdir()
+        Store(settings.db_path).set_setting("setup_done", "1")
+    handle = ServerHandle()
+    task = asyncio.create_task(run(settings, open_browser=False, handle=handle))
+    try:
+        assert await asyncio.to_thread(handle.started.wait, 10)
+        assert handle.setup_done is setup_done
+    finally:
+        handle.stop()
+        await asyncio.wait_for(task, timeout=10)
+
+
 async def test_desktop_window_url_falls_back_to_localhost_for_a_wildcard_bind(tmp_path):
     """Docker binds web_host="0.0.0.0"; nothing is directly connectable at that address, so the URL
     handed to on_started (and logged) should still say "localhost", not the wildcard itself."""

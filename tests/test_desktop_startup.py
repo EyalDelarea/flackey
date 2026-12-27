@@ -109,8 +109,8 @@ def _fake_window_env(monkeypatch, tmp_path, *, handle: ServerHandle):
     seen: dict[str, object] = {"windows": [], "guarded": False, "alerts": []}
     fake_webview = types.SimpleNamespace(
         create_window=lambda *a, **kw: seen["windows"].append(kw) or types.SimpleNamespace(
-            events=types.SimpleNamespace(**{n: _Hook() for n in ("shown", "loaded", "closing", "closed",
-                                                                  "resized")}), destroy=lambda: None),
+            events=types.SimpleNamespace(**{n: _Hook() for n in ("before_show", "shown", "before_load", "loaded",
+                                                                  "closing", "closed", "resized")}), destroy=lambda: None),
         start=lambda **kw: None, FileDialog=types.SimpleNamespace(FOLDER=20))
     monkeypatch.setitem(sys.modules, "webview", fake_webview)
     monkeypatch.setattr(desktop, "UI_DIR", tmp_path)

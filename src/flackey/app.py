@@ -102,6 +102,9 @@ class ServerHandle:
     # What every `/api/` request must carry. Kept apart from `url` on purpose: `url` is logged, and the log
     # ends up in bug reports.
     token: str | None = None
+    # False until first-run setup is finished: the window then opens on the black Welcome page, and has to be
+    # black itself before that page is drawn. Known before `started` is set.
+    setup_done: bool = True
 
     def app_url(self, query: str = "") -> str:
         """The address that opens the UI already holding the token: in the fragment, which the browser
@@ -612,6 +615,7 @@ async def _run_app(settings: Settings, handle: ServerHandle) -> None:
     status = Status(bus, telegram_authorized=True, telegram_unreachable=False, worker_running=False,
                     setup_done=store.get_setting("setup_done") == "1",
                     source_enabled=settings.source_enabled)
+    handle.setup_done = bool(status["setup_done"])
     on_authorized = make_on_authorized(settings, status)
 
     def on_answer(signed_in: bool) -> None:

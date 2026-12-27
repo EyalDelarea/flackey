@@ -33,7 +33,10 @@ MAIN_SIZE = (1100, 720)  # a first launch only: after that the window opens wher
 MIN_SIZE = (560, 420)    # the floor the narrow layout at the end of web/src/app.css is written for
 LIGHT_WINDOW = "#ECECEC"  # keep in sync with --window in web/src/theme.css
 DARK_WINDOW = "#1E1E1E"
-INSET_FLAG = "?titlebar=inset"
+FIRST_LAUNCH_WINDOW = "#000000"  # keep in sync with .setup.welcome in web/src/app.css
+INSET_FLAG = "titlebar=inset"
+FIRST_LAUNCH_FLAG = "launch=first"
+COVER_MAX_S = 10.0  # the longest `PageCover` hides a page that never says it was drawn
 TITLEBAR_H = 28.0  # keep in sync with .titlebar-spacer in web/src/app.css
 _TRAFFIC_LIGHT_GAP = 12.0  # air between the zoom button and where the drag strip starts
 _NS_FULL_SIZE_CONTENT_VIEW = 1 << 15  # NSWindowStyleMaskFullSizeContentView
@@ -548,6 +551,75 @@ def inset_titlebar(window) -> bool:
     return True
 
 
+# Resolves once the page is on screen. WebKit runs no animation frame before the web view is in the window,
+# and the second one starts only after the first has been drawn.
+_DRAWN_JS = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))"
+
+
+class PageCover:
+    """A plain view in `colour` over the web view, until the page is drawn (macOS).
+
+    pywebview puts the web view in the window only once the page has loaded, and WebKit draws nothing
+    before that. For a moment, seconds on a cold first launch, the window showed the grey blur behind the
+    web view, or white, instead of its `background_color`. Every way this can fail ends with the page
+    uncovered."""
+
+    def __init__(self, window, colour: str) -> None:
+        self._window = window
+        self._colour = colour
+        self._view = None
+
+    def show(self) -> None:
+        """Call on `before_show`, which pywebview runs on the main thread before the window is on screen."""
+        native = getattr(self._window, "native", None)
+        if native is None or sys.platform != "darwin":
+            return
+        try:
+            import AppKit
+            from PyObjCTools import AppHelper
+        except ImportError:
+            return
+        red, green, blue = (int(self._colour[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        view = AppKit.NSBox.alloc().init()
+        view.setBoxType_(AppKit.NSBoxCustom)
+        view.setTitlePosition_(AppKit.NSNoTitle)
+        view.setBorderWidth_(0)
+        view.setFillColor_(AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(red, green, blue, 1.0))
+        view.setAutoresizingMask_(AppKit.NSViewWidthSizable | AppKit.NSViewHeightSizable)
+        AppHelper.callLater(COVER_MAX_S, self._remove)  # first, so nothing can leave the cover up for good
+        self._view = view
+        self.lay_over_content()
+
+    def lay_over_content(self) -> None:
+        """Also call on `before_load`: pywebview has just made the web view the content view, and runs this on
+        the main thread before the window is drawn again. Inside the content view and not beside it, because
+        in light mode a view of ours in the window's frame view cost the title bar its grey strip."""
+        content = self._window.native.contentView() if self._view is not None else None
+        if content is not None:
+            self._view.setFrame_(content.bounds())
+            content.addSubview_(self._view)
+
+    def lift_when_drawn(self) -> None:
+        """Call on `loaded`. It fires again on every navigation, and does nothing once the cover is gone."""
+        if self._view is None:
+            return
+        try:
+            self._window.evaluate_js(_DRAWN_JS, lambda _: self._lift())
+        except Exception:
+            log.debug("could not ask the page whether it is drawn", exc_info=True)
+            self._lift()
+
+    def _lift(self) -> None:
+        from PyObjCTools import AppHelper
+
+        AppHelper.callAfter(self._remove)
+
+    def _remove(self) -> None:
+        view, self._view = self._view, None
+        if view is not None:
+            view.removeFromSuperview()
+
+
 def folder_picker(window, dialog_type):
     """The window's own "choose a folder" dialog, as `/api/pick-folder` calls it: given a folder to start
     in, return the one chosen or None when the owner cancels.
@@ -724,15 +796,20 @@ def run_in_window(settings: Settings) -> None:
     inset = sys.platform == "darwin"
     size = startup_size(settings)
     x, y = window_origin(size) or (None, None)
+    if not handle.setup_done:
+        empty = FIRST_LAUNCH_WINDOW
+    else:
+        empty = DARK_WINDOW if system_is_dark() else LIGHT_WINDOW
+    flags = [flag for flag, on in ((INSET_FLAG, inset), (FIRST_LAUNCH_FLAG, not handle.setup_done)) if on]
     window = webview.create_window(
         # The API token rides in the fragment: the page keeps it and strips it from the address.
-        "Flackey", handle.app_url(INSET_FLAG if inset else ""),
+        "Flackey", handle.app_url("?" + "&".join(flags) if flags else ""),
         width=size[0], height=size[1], x=x, y=y, min_size=MIN_SIZE,
-        # Opaque on purpose: this is what the window shows until `inset_titlebar` turns the background
-        # clear on `shown`, and it is what stops a white/black flash before the page paints. Passing
+        # Opaque on purpose: this is what the window shows until the page is drawn (on the Mac `PageCover`
+        # keeps it on show), and it is what stops a white/black flash before the page paints. Passing
         # pywebview's own transparent=True instead would zero this colour's alpha at creation *and*
         # trip the deprecated WKWebView selector -- see inset_titlebar.
-        background_color=DARK_WINDOW if system_is_dark() else LIGHT_WINDOW,
+        background_color=empty,
         vibrancy=inset)
     # Tracked as it changes rather than read back on `closed`, because by then pywebview has already let
     # go of the native window and there is no frame left to measure. pywebview reports the frame size,
@@ -746,7 +823,15 @@ def run_in_window(settings: Settings) -> None:
     if inset:
         # `loaded`, not `shown`: see inset_titlebar. `shown` fires while the content view is still
         # pywebview's placeholder NSView, and the call that makes the web view transparent is refused.
-        window.events.loaded += lambda: inset_titlebar(window)
+        cover = PageCover(window, empty)
+
+        def on_loaded() -> None:
+            inset_titlebar(window)
+            cover.lift_when_drawn()
+
+        window.events.before_show += cover.show
+        window.events.before_load += cover.lay_over_content
+        window.events.loaded += on_loaded
     # The menu's Quit (Cmd+Q) is AppKit's `terminate:`, which asks `closing` and then calls C `exit()`:
     # `closed`, the `finally` below and Python's `atexit` never run. `closing` is the one hook every way
     # out passes through, so slskd is stopped and the usage-stats session closed there, synchronously,
