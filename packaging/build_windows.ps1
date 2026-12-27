@@ -65,17 +65,6 @@ Assert-ExitCode 'npm ci'
 & npm --prefix web run build
 Assert-ExitCode 'npm run build'
 
-Write-Host '==> icon'
-# One .ico serves the exe (Flackey-windows.spec), Setup.exe and the uninstall entry (Flackey.iss). Pillow
-# comes from the locked `icon` group in a throwaway environment (--isolated --only-group), so it never
-# reaches the app's environment or the bundle. The source asset is a 1024 square PNG; these are the sizes Explorer asks an .ico for.
-$Ico = Join-Path $Build 'Flackey.ico'
-# One line with no double quotes: 5.1 does not escape embedded quotes when it builds a command line.
-$IcoScript = "import sys; from PIL import Image; " +
-    "Image.open(sys.argv[1]).convert('RGBA').save(sys.argv[2], sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])"
-& uv run --isolated --frozen --only-group icon python -c $IcoScript (Join-Path $Root 'src\flackey\assets\app-icon.png') $Ico
-Assert-ExitCode 'icon conversion'
-
 Write-Host '==> build defaults'
 # The Telegram keys a packaged copy carries. From CI these come from repository secrets; locally, set
 # FLACKEY_TELEGRAM_API_ID and FLACKEY_TELEGRAM_API_HASH before running this script, or leave them unset
