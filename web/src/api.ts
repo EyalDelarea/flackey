@@ -175,9 +175,6 @@ export interface TelemetryState { available: boolean; enabled: boolean; mode?: '
   last_send?: { status: string; events?: number; at: string; error?: string } | null; interval_s?: number }
 /** Every event exactly as it was (or will be) sent. */
 export interface TelemetryLog { pending: Record<string, unknown>[]; sent: Record<string, unknown>[] }
-/** Every event and field that can ever be sent, straight from the schema. */
-export interface TelemetryCatalog { schema: number; common: Record<string, unknown>
-  events: Record<string, Record<string, unknown>>; buckets: Record<string, string[]> }
 export type TelemetryUiEvent = 'setup_step' | 'setup_finished'
 
 export class ApiError extends Error {
@@ -327,7 +324,6 @@ export const api = {
   /** "Not now", a dismissed prompt, or Welcome left without a choice: stats stay off, the question is not asked again. */
   telemetryAsked: () => post<TelemetryState>('/api/telemetry/asked'),
   telemetryLog: () => call<TelemetryLog>('/api/telemetry/log'),
-  telemetryCatalog: () => call<TelemetryCatalog>('/api/telemetry/catalog'),
   // Dropped by the server unless the owner opted in, so the page may always post.
   telemetryUi: (event: TelemetryUiEvent, fields: Record<string, string | boolean>) =>
     post<{ ok: boolean }>('/api/telemetry/ui', { event, fields }),

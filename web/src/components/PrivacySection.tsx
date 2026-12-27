@@ -75,10 +75,10 @@ export default function PrivacySection({ onReport }: { onReport?: () => void } =
     <h2>Privacy</h2>
     <div className="group">
       <div className="srow"><div className="srow-body"><div className="k">Share usage stats</div>
-        <div className="v">Which steps work, which fail, and how long they take. No names, links or files, and nothing
-          about the music you download. Our stats server never stores your IP address. Turning this off deletes
+        <div className="v">Which steps work, which fail, and how long they take. No song names, links
+          or files. Our stats server never stores your IP address. Turning this off deletes
           everything that was sent.{' '}
-          <button type="button" className="btn-link" onClick={() => setCatalogOpen(true)}>See exactly what's sent</button>{' '}
+          <button type="button" className="btn-link" onClick={() => setCatalogOpen(true)}>What's shared?</button>{' '}
           <a className="btn-link" href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy details</a></div>
         {t.enabled || held ? null
         : t.pending_delete ? <div className="v">Turned off. What was sent is being deleted.</div>

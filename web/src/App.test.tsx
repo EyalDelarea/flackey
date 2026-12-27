@@ -393,7 +393,7 @@ describe('the one-time usage-stats question for an owner who set up before Welco
     vi.spyOn(api, 'health').mockResolvedValue(health())
     render(<App />)
     expect(await screen.findByText('Hey! Eyal here 👋')).toBeInTheDocument()
-    expect(screen.getByText(/no song names, links or files, just counts like “a Soulseek search found nothing”/)).toBeInTheDocument()
+    expect(screen.getByText(/no song names, links or files, just short facts like “a Soulseek search found nothing”/)).toBeInTheDocument()
     expect(screen.getByText(/If you’re OK with it, please opt in\./)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Privacy page' })).toHaveAttribute('href', 'https://eyaldelarea.github.io/flackey/privacy.html')
     expect(screen.getByText('You can change this any time in Settings › Privacy.')).toBeInTheDocument()
