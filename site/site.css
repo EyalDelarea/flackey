@@ -1769,7 +1769,7 @@ html:not(.has-record) .opening-shot::after {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(28px, 5vw, 76px);
 }
-/* The verdicts light up one after another (--i) the first time they are seen. Only once
+/* The verdicts light up one after another (--i, below) the first time they are seen. Only once
    site.js has said it will run (html.js-reveal), so nothing ships hidden. */
 .js-reveal [data-reveal] {
   opacity: 0;
@@ -1777,6 +1777,12 @@ html:not(.has-record) .opening-shot::after {
 }
 .js-reveal [data-reveal].in {
   opacity: 1;
+}
+.verdicts li:nth-child(2) {
+  --i: 1;
+}
+.verdicts li:nth-child(3) {
+  --i: 2;
 }
 .verdicts .spec-verdict {
   display: inline-block;
@@ -2009,6 +2015,19 @@ html:not(.has-record) .opening-shot::after {
   color: rgba(255, 255, 255, 0.78);
   text-shadow: 0 0 5px #000, 0 0 2px #000;
   font-variant-numeric: tabular-nums;
+}
+/* Each label's frequency in kHz (--f), top to bottom. */
+.ix-axis span:nth-child(1) {
+  --f: 20;
+}
+.ix-axis span:nth-child(2) {
+  --f: 15;
+}
+.ix-axis span:nth-child(3) {
+  --f: 10;
+}
+.ix-axis span:nth-child(4) {
+  --f: 5;
 }
 .ix-ceiling {
   position: relative;
