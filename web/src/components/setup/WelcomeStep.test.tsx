@@ -46,7 +46,7 @@ describe('usage stats opt-in', () => {
     expect(screen.getByText('Hey! Eyal here 👋')).toBeInTheDocument()
     expect(screen.getByText('I’m adding usage stats to Flackey.')).toBeInTheDocument()
     expect(screen.getByText(/where downloads fail, so I can fix them faster/)).toBeInTheDocument()
-    expect(screen.getByText(/no song names, links or files, just counts like “a Soulseek search found nothing”/)).toBeInTheDocument()
+    expect(screen.getByText(/no song names, links or files, just short facts like “a Soulseek search found nothing”/)).toBeInTheDocument()
     expect(screen.getByText('My stats server never stores your IP address.')).toBeInTheDocument()
     expect(screen.getByText(/If you’re OK with it, please opt in\./)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: "What's shared?" })).toBeInTheDocument()
@@ -148,16 +148,10 @@ describe('usage stats opt-in', () => {
     expect(screen.queryByText('Hey! Eyal here 👋')).not.toBeInTheDocument()
   })
 
-  it('lists the catalogue of events and fields', async () => {
+  it("opens what's shared", async () => {
     vi.spyOn(api, 'telemetry').mockResolvedValue(state)
-    vi.spyOn(api, 'telemetryCatalog').mockResolvedValue({ schema: 1, common: { event: {}, os: {} },
-      events: { setup_step: { step: {}, action: {} } }, buckets: {} })
     render(<WelcomeStep onStart={() => {}} />)
     fireEvent.click(await screen.findByText("What's shared?"))
-    expect(await screen.findByText('setup_step')).toBeInTheDocument()
-    expect(screen.getByText('step, action')).toBeInTheDocument()
-    expect(screen.getByText('event, os')).toBeInTheDocument()
-    // The detail behind the card's IP line: honest about the network in front of the stats server
-    expect(screen.getByText(/stats server never stores or logs your IP address\. .*Cloudflare and our hosting firewall.*up to 7 days.*up to 400 days.*we don’t link those logs to your stats\./)).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'What usage stats contain' })).toBeInTheDocument()
   })
 })

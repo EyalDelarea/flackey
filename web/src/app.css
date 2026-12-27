@@ -1007,7 +1007,6 @@ button.sidebar-footer:hover { background: color-mix(in srgb, var(--selection) 50
 .usage-catalog-row { display: grid; grid-template-columns: minmax(140px, 38%) 1fr; gap: 10px; padding-bottom: 8px; border-bottom: .5px solid var(--sep); }
 .usage-catalog-row:last-child { border-bottom: 0; }
 .usage-catalog dt { font-weight: 500; overflow-wrap: anywhere; }
-.usage-catalog dt.mono { font-size: 12px; }
 .usage-catalog dd { margin: 0; color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
 .usage-log-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .usage-log-head .k { margin-top: 0; }
