@@ -1388,6 +1388,14 @@ def _covered_window(monkeypatch):
     return window, timers, scripts
 
 
+def _loaded(cover):
+    """What `loaded` does, waiting for the question to have reached the page."""
+    cover.lift_when_drawn()
+    for thread in threading.enumerate():
+        if thread.name == "page-cover":
+            thread.join(5)
+
+
 def test_the_page_stays_covered_until_it_is_drawn(monkeypatch):
     from flackey.desktop import PageCover
 
@@ -1400,7 +1408,7 @@ def test_the_page_stays_covered_until_it_is_drawn(monkeypatch):
     window.content = FakeContentView("web view")  # what pywebview does just before `before_load`
     cover.lay_over_content()
     assert (view.parent, view.frame) == ("web view", "web view bounds")
-    cover.lift_when_drawn()
+    _loaded(cover)
     assert view.parent == "web view"       # loaded, but nothing is on screen yet
     script, drawn = scripts[0]
     assert "requestAnimationFrame" in script
@@ -1408,7 +1416,7 @@ def test_the_page_stays_covered_until_it_is_drawn(monkeypatch):
     assert view.parent is None
     # A later navigation fires both events again, and must not cover the page.
     cover.lay_over_content()
-    cover.lift_when_drawn()
+    _loaded(cover)
     assert view.parent is None and len(scripts) == 1
 
 
@@ -1437,5 +1445,36 @@ def test_a_page_that_cannot_be_asked_is_uncovered_at_once(monkeypatch):
     cover = PageCover(window, "#1E1E1E")
     cover.show()
     view = cover._view
-    cover.lift_when_drawn()
+    _loaded(cover)
     assert view.parent is None
+
+
+def test_a_window_closed_before_the_page_answers_does_not_keep_the_app_running(monkeypatch):
+    """pywebview's `evaluate_js` never returns once the window is gone. Python waits for every thread that is
+    not a daemon before it exits, and the `loaded` handlers run on one that is not."""
+    from flackey.desktop import PageCover
+
+    window, timers, _ = _covered_window(monkeypatch)
+    asked, closed = threading.Event(), threading.Event()
+    askers = []
+
+    def never_answers(script, callback=None):
+        askers.append(threading.current_thread())
+        asked.set()
+        closed.wait(10)
+
+    window.evaluate_js = never_answers
+    cover = PageCover(window, "#1E1E1E")
+    cover.show()
+    view = cover._view
+    handler = threading.Thread(target=cover.lift_when_drawn, daemon=False)  # as pywebview starts it
+    handler.start()
+    try:
+        assert asked.wait(5)
+        handler.join(5)
+        assert not handler.is_alive()
+        assert askers[0].daemon
+        timers[0][1]()  # the time limit still uncovers a page that never answers
+        assert view.parent is None
+    finally:
+        closed.set()

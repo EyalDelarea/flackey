@@ -603,11 +603,17 @@ class PageCover:
         """Call on `loaded`. It fires again on every navigation, and does nothing once the cover is gone."""
         if self._view is None:
             return
-        try:
-            self._window.evaluate_js(_DRAWN_JS, lambda _: self._lift())
-        except Exception:
-            log.debug("could not ask the page whether it is drawn", exc_info=True)
-            self._lift()
+
+        def ask() -> None:
+            try:
+                self._window.evaluate_js(_DRAWN_JS, lambda _: self._lift())
+            except Exception:
+                log.debug("could not ask the page whether it is drawn", exc_info=True)
+                self._lift()
+
+        # `evaluate_js` waits for the page's answer without a limit, and a window closed meanwhile never gives
+        # one. On pywebview's own `loaded` thread, which is not a daemon, that kept the closed app running.
+        threading.Thread(target=ask, name="page-cover", daemon=True).start()
 
     def _lift(self) -> None:
         from PyObjCTools import AppHelper
