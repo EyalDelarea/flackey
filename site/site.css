@@ -519,11 +519,10 @@ html:not(.has-record) .opening-shot::after {
 }
 
 /* ---- Product film ----
-   The film is white, the room is not, so it is shown the way a film is: a screen in a
-   dark room. It starts dark, its light comes up when it plays (.is-lit), and that
-   light falls on the wall around it. The two controls sit on the film: play/pause
-   grows to a centred button while the film is stopped, and the sound toggle names
-   what it will do. */
+   A screen in a dark room: the film comes up over its poster when it plays (.is-lit),
+   and a little of its light falls on the wall around it. It is as dark as the page, so
+   that light is faint. Pause sits just under the film, off its words; while the film is
+   stopped it is a big play button in the middle. */
 .film {
   position: relative;
   padding: 0 0 clamp(64px, 7vw, 100px);
@@ -536,8 +535,8 @@ html:not(.has-record) .opening-shot::after {
   aspect-ratio: 16 / 9;
   border-radius: 14px;
   box-shadow:
-    0 0 50px rgba(222, 230, 250, 0.13),
-    0 30px 170px 10px rgba(205, 217, 248, 0.2);
+    0 0 50px rgba(222, 230, 250, 0.05),
+    0 30px 170px 10px rgba(205, 217, 248, 0.07);
   opacity: 0;
   transition: opacity 1.6s ease;
   pointer-events: none;
@@ -548,8 +547,7 @@ html:not(.has-record) .opening-shot::after {
 .film-frame {
   position: relative;
   border-radius: 14px;
-  overflow: hidden;
-  background: #000 url("img/film-poster.jpg") center / cover;
+  background: #000 url("img/film-poster-2.jpg") center / cover;
 }
 /* The bezel's inner edge, so the screen has a boundary while it is dark. */
 .film-frame::after {
@@ -566,14 +564,26 @@ html:not(.has-record) .opening-shot::after {
   height: auto;
   aspect-ratio: 16 / 9;
   object-fit: cover;
+  border-radius: inherit;
 }
 /* Only once site.js has said it will bring the light up (.has-lights). */
 .has-lights .film-video {
   opacity: 0;
   transition: opacity 1.1s ease-in;
 }
+/* Not quite 1: a browser drawing without a graphics card then shows white around the
+   film's rounded corners. The poster behind goes once the film is up, or its words
+   would show faintly through the dark shots. */
 .has-lights.is-lit .film-video {
-  opacity: 0.94;
+  opacity: 0.99;
+}
+.film-frame.has-lights.is-lit {
+  animation: film-poster-away 1ms 1.1s forwards;
+}
+@keyframes film-poster-away {
+  to {
+    background-image: none;
+  }
 }
 .film-controls {
   position: absolute;
@@ -590,15 +600,13 @@ html:not(.has-record) .opening-shot::after {
   gap: 8px;
   border: 0;
   color: #fff;
-  background: rgba(16, 17, 22, 0.72);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  background: #1b1d24;
   transition:
     background 0.2s,
     transform 0.2s;
 }
 .film-btn:hover {
-  background: rgba(16, 17, 22, 0.88);
+  background: #2a2d37;
 }
 .film-btn svg {
   width: 18px;
@@ -607,30 +615,20 @@ html:not(.has-record) .opening-shot::after {
   stroke: currentColor;
   stroke-width: 0;
 }
+/* In the space the section already keeps under the film: every corner of the picture has
+   words in one shot or another. */
 .film-play {
-  left: 18px;
-  bottom: 18px;
+  top: calc(100% + 8px);
+  right: 0;
   width: 44px;
   height: 44px;
   border-radius: 50%;
 }
-.film-sound {
-  right: 18px;
-  bottom: 18px;
-  height: 44px;
-  padding: 0 16px 0 13px;
-  border-radius: 22px;
-  font-size: 14px;
-  font-weight: 500;
-}
-.film-btn[hidden] {
-  display: none;
-}
-/* In the sound button's place when there is no film to hear. */
+/* At the top, clear of the poster's words. */
 .film-failed {
   position: absolute;
+  top: 18px;
   right: 18px;
-  bottom: 18px;
   left: 18px;
   width: fit-content;
   margin-left: auto;
@@ -641,7 +639,7 @@ html:not(.has-record) .opening-shot::after {
   font-size: 14px;
   font-weight: 500;
 }
-/* On the white film the page's light blue ring would vanish; two rings never do. */
+/* The film can be any shade behind the play button, so two rings: one of them always shows. */
 .film-btn:focus-visible {
   outline: 3px solid #0a66ff;
   outline-offset: 2px;
@@ -650,38 +648,26 @@ html:not(.has-record) .opening-shot::after {
 .film-play:focus-visible {
   border-radius: 50%;
 }
-.film-sound:focus-visible {
-  border-radius: 22px;
-}
-.film-sound svg .i-on,
-.film-sound svg .i-off {
-  fill: none;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
-/* Each button carries both icons; the frame's state picks one. */
+/* The button carries both icons; the frame's state picks one. */
 .film-frame .i-play,
-.film-frame.is-paused .i-pause,
-.film-frame .film-sound .i-on,
-.film-frame.is-unmuted .film-sound .i-off {
+.film-frame.is-paused .i-pause {
   display: none;
 }
-.film-frame.is-paused .i-play,
-.film-frame.is-unmuted .film-sound .i-on {
+.film-frame.is-paused .i-play {
   display: block;
 }
 /* Stopped: the play button moves to the centre and grows. */
 .film-frame.is-paused .film-play {
-  left: 50%;
-  bottom: 50%;
+  top: 50%;
+  right: 50%;
   width: 84px;
   height: 84px;
-  transform: translate(-50%, 50%);
+  transform: translate(50%, -50%);
   background: #0a6cf0;
 }
 .film-frame.is-paused .film-play:hover {
   background: #1a78f8;
-  transform: translate(-50%, 50%) scale(1.05);
+  transform: translate(50%, -50%) scale(1.05);
 }
 .film-frame.is-paused .film-play svg {
   width: 32px;
@@ -3335,36 +3321,21 @@ body:has(.privacy) {
     top: calc(var(--pressing) * -0.62);
     opacity: 0.6;
   }
-  /* On a phone the film is under 200px tall, so both controls shrink to
-     36px circles and the sound toggle drops its words (its label stays). */
-  .film-play,
-  .film-sound {
-    bottom: 8px;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    border-radius: 50%;
-  }
-  .film-play {
+  /* On a phone the film can be under 170px tall, so the play button on it is smaller, to
+     stay off the poster's words, and the note keeps clear of it. */
+  .film-failed {
+    top: 8px;
+    right: 8px;
     left: 8px;
   }
-  .film-sound {
-    right: 8px;
-  }
-  .film-btn svg {
-    width: 16px;
-    height: 16px;
-  }
-  .film-sound-label {
-    display: none;
-  }
   .film-frame.is-paused .film-play {
-    width: 60px;
-    height: 60px;
+    width: 48px;
+    height: 48px;
   }
   .film-frame.is-paused .film-play svg {
-    width: 26px;
-    height: 26px;
+    width: 22px;
+    height: 22px;
+    margin-left: 2px;
   }
   .sources,
   .steps,
