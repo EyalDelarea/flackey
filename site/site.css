@@ -521,8 +521,8 @@ html:not(.has-record) .opening-shot::after {
 /* ---- Product film ----
    A screen in a dark room: the film comes up over its poster when it plays (.is-lit),
    and a little of its light falls on the wall around it. It is as dark as the page, so
-   that light is faint. Play/pause sits on the film and grows to a centred button while
-   it is stopped. */
+   that light is faint. Pause sits just under the film, off its words; while the film is
+   stopped it is a big play button in the middle. */
 .film {
   position: relative;
   padding: 0 0 clamp(64px, 7vw, 100px);
@@ -547,7 +547,6 @@ html:not(.has-record) .opening-shot::after {
 .film-frame {
   position: relative;
   border-radius: 14px;
-  overflow: hidden;
   background: #000 url("img/film-poster-2.jpg") center / cover;
 }
 /* The bezel's inner edge, so the screen has a boundary while it is dark. */
@@ -565,6 +564,7 @@ html:not(.has-record) .opening-shot::after {
   height: auto;
   aspect-ratio: 16 / 9;
   object-fit: cover;
+  border-radius: inherit;
 }
 /* Only once site.js has said it will bring the light up (.has-lights). */
 .has-lights .film-video {
@@ -600,15 +600,13 @@ html:not(.has-record) .opening-shot::after {
   gap: 8px;
   border: 0;
   color: #fff;
-  background: rgba(16, 17, 22, 0.72);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  background: #1b1d24;
   transition:
     background 0.2s,
     transform 0.2s;
 }
 .film-btn:hover {
-  background: rgba(16, 17, 22, 0.88);
+  background: #2a2d37;
 }
 .film-btn svg {
   width: 18px;
@@ -617,10 +615,11 @@ html:not(.has-record) .opening-shot::after {
   stroke: currentColor;
   stroke-width: 0;
 }
-/* On the right: the film sets its words bottom left. */
+/* In the space the section already keeps under the film: every corner of the picture has
+   words in one shot or another. */
 .film-play {
-  right: 18px;
-  bottom: 18px;
+  top: calc(100% + 8px);
+  right: 0;
   width: 44px;
   height: 44px;
   border-radius: 50%;
@@ -640,7 +639,7 @@ html:not(.has-record) .opening-shot::after {
   font-size: 14px;
   font-weight: 500;
 }
-/* The film can be any shade behind the button, so two rings: one of them always shows. */
+/* The film can be any shade behind the play button, so two rings: one of them always shows. */
 .film-btn:focus-visible {
   outline: 3px solid #0a66ff;
   outline-offset: 2px;
@@ -659,16 +658,16 @@ html:not(.has-record) .opening-shot::after {
 }
 /* Stopped: the play button moves to the centre and grows. */
 .film-frame.is-paused .film-play {
+  top: 50%;
   right: 50%;
-  bottom: 50%;
   width: 84px;
   height: 84px;
-  transform: translate(50%, 50%);
+  transform: translate(50%, -50%);
   background: #0a6cf0;
 }
 .film-frame.is-paused .film-play:hover {
   background: #1a78f8;
-  transform: translate(50%, 50%) scale(1.05);
+  transform: translate(50%, -50%) scale(1.05);
 }
 .film-frame.is-paused .film-play svg {
   width: 32px;
@@ -3322,24 +3321,21 @@ body:has(.privacy) {
     top: calc(var(--pressing) * -0.62);
     opacity: 0.6;
   }
-  /* On a phone the film is under 220px tall, so its button shrinks to a 36px circle. */
-  .film-play {
+  /* On a phone the film can be under 170px tall, so the play button on it is smaller, to
+     stay off the poster's words, and the note keeps clear of it. */
+  .film-failed {
+    top: 8px;
     right: 8px;
-    bottom: 8px;
-    width: 36px;
-    height: 36px;
-  }
-  .film-btn svg {
-    width: 16px;
-    height: 16px;
+    left: 8px;
   }
   .film-frame.is-paused .film-play {
-    width: 60px;
-    height: 60px;
+    width: 48px;
+    height: 48px;
   }
   .film-frame.is-paused .film-play svg {
-    width: 26px;
-    height: 26px;
+    width: 22px;
+    height: 22px;
+    margin-left: 2px;
   }
   .sources,
   .steps,
