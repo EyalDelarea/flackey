@@ -197,17 +197,15 @@ const platform = visitorPlatform();
 if (platform === "windows") chooseOs(document.querySelector("#os-tab-windows"));
 else if (platform === "other") chooseOs(null);
 
-// The product film. It starts muted the first time it is mostly on screen, pauses
-// when scrolled away, and plays through once. Visitors who ask for reduced motion
-// get the poster and the play button only. The browser's own controls are the
-// fallback in the HTML; they come off here in favour of the two on the film.
+// The product film. It has no sound, starts the first time it is mostly on screen,
+// pauses when scrolled away, and loops. Visitors who ask for reduced motion get the
+// poster and the play button only. The browser's own controls are the fallback in the
+// HTML; they come off here in favour of the one on the film.
 const filmVideo = document.querySelector("#film-video");
 if (filmVideo) {
   const frame = filmVideo.closest(".film-frame");
   const controls = frame.querySelector(".film-controls");
   const playBtn = frame.querySelector(".film-play");
-  const soundBtn = frame.querySelector(".film-sound");
-  const soundLabel = frame.querySelector(".film-sound-label");
   const failedNote = frame.querySelector(".film-failed");
   // Set once someone presses pause, so scrolling back never overrides them.
   let heldByVisitor = false;
@@ -219,15 +217,11 @@ if (filmVideo) {
   const sync = () => {
     const paused = filmVideo.paused;
     frame.classList.toggle("is-paused", paused);
-    frame.classList.toggle("is-unmuted", !filmVideo.muted);
     playBtn.setAttribute("aria-label", paused ? "Play the film" : "Pause the film");
-    soundBtn.setAttribute("aria-label", filmVideo.muted ? "Turn sound on" : "Turn sound off");
-    soundLabel.textContent = filmVideo.muted ? "Sound on" : "Sound off";
-    soundBtn.hidden = failed;
     failedNote.hidden = !failed;
   };
-  // The film is white and the page is black, so its light comes up when it first plays
-  // instead of cutting in; from then on the frame it stopped at stays lit.
+  // The film's light comes up over its poster when it first plays instead of cutting in;
+  // from then on the frame it stopped at stays lit.
   frame.classList.add("has-lights");
   filmVideo.addEventListener("playing", () => {
     frame.classList.add("is-lit");
@@ -248,7 +242,9 @@ if (filmVideo) {
     sync();
   };
   filmVideo.addEventListener("error", fail);
-  filmVideo.querySelector("source").addEventListener("error", fail);
+  // The browser reports every source it passes over, the phone one on a wide screen
+  // included. Only when the last one goes is there nothing left to play.
+  filmVideo.querySelector("source:last-of-type").addEventListener("error", fail);
   const toggle = () => {
     if (filmVideo.paused) {
       heldByVisitor = false;
@@ -258,17 +254,9 @@ if (filmVideo) {
       filmVideo.pause();
     }
   };
-  ["play", "pause", "ended", "volumechange"].forEach((e) => filmVideo.addEventListener(e, sync));
+  ["play", "pause"].forEach((e) => filmVideo.addEventListener(e, sync));
   playBtn.addEventListener("click", toggle);
   filmVideo.addEventListener("click", toggle);
-  soundBtn.addEventListener("click", () => {
-    filmVideo.muted = !filmVideo.muted;
-    // Asking for sound is asking to hear it, so a stopped film starts too.
-    if (!filmVideo.muted && filmVideo.paused) {
-      heldByVisitor = false;
-      play();
-    }
-  });
   sync();
 
   // Nobody watches a film in a hidden tab. It comes back with the tab only if the tab
@@ -289,8 +277,7 @@ if (filmVideo) {
     new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
-          // Only a muted film comes back on its own; with sound on it waits for play.
-          if (!failed && !heldByVisitor && !filmVideo.ended && filmVideo.paused && filmVideo.muted) {
+          if (!failed && !heldByVisitor && filmVideo.paused) {
             if (document.hidden) playsOnReturn = true;
             else play();
           }
