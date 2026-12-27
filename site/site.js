@@ -1299,7 +1299,7 @@ if (inspect) {
   }
 }
 
-// The lossless check's three verdicts light up one after another (--i in the markup).
+// The lossless check's three verdicts light up one after another (--i in site.css).
 // Skipped entirely under reduced motion, which leaves them lit.
 const reveals = document.querySelectorAll("[data-reveal]");
 if (

@@ -2,6 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- What this page may load: its own files, the small pictures written into site.css, and the
+         release list from GitHub. The hash is the <noscript> style's below (tests/test_site_csp.py
+         says so if either changes). No style="" attributes: they would be ignored. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-dukpIGNK+o6bm0scjWLh2YSzNq0h7MIv+xZx4Sr+WxU='; img-src 'self' data:; media-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#000000" />
     <title>Flackey — From link to FLAC.</title>
@@ -533,8 +540,8 @@
                   </div>
                   <canvas class="ix-canvas" aria-hidden="true"></canvas>
                   <div class="ix-axis" aria-hidden="true">
-                    <span style="--f: 20">20 kHz</span><span style="--f: 15">15</span
-                    ><span style="--f: 10">10</span><span style="--f: 5">5</span>
+                    <span>20 kHz</span><span>15</span
+                    ><span>10</span><span>5</span>
                   </div>
                   <div class="ix-ceiling" aria-hidden="true"><span>Nothing above 16 kHz</span></div>
                 </div>
@@ -588,18 +595,18 @@
             </div>
             </div>
             <ul class="verdicts" aria-label="The three verdicts">
-              <li data-reveal style="--i: 0">
+              <li data-reveal>
                 <span class="spec-verdict ok">Verified</span>
                 <p>No sign of a lossy source. Filed and tagged as verified.</p>
               </li>
-              <li data-reveal style="--i: 1">
+              <li data-reveal>
                 <span class="spec-verdict warn">Unverified</span>
                 <p>
                   No proof it’s fake, no proof it’s real. Still saved, and tagged as
                   unverified.
                 </p>
               </li>
-              <li data-reveal style="--i: 2">
+              <li data-reveal>
                 <span class="spec-verdict bad">Rejected</span>
                 <p>
                   Clear signs of a converted file. Flackey keeps a copy so you can
