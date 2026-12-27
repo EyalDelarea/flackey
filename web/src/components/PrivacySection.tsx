@@ -17,7 +17,8 @@ const heldWhileOff = (t: TelemetryState) => !t.available && !!t.id_prefix
 
 function statusLine(t: TelemetryState): string {
   if (!t.available) return heldWhileOff(t)
-    ? 'Switched off on this computer, so nothing is collected or sent. Turn this off to delete what was sent.'
+    ? 'Switched off on this computer, so nothing is collected or sent. Turn this off to '
+      + 'delete the reports you sent. Older anonymous totals stay.'
     : 'Switched off on this computer. Nothing is collected or sent.'
   if (!t.enabled) return 'Off. Nothing is collected or sent.'
   if (!t.collector) return 'Not sending: this copy of Flackey has no stats server, so reports stay on this computer.'
@@ -77,19 +78,21 @@ export default function PrivacySection({ onReport }: { onReport?: () => void } =
       <div className="srow"><div className="srow-body"><div className="k">Share usage stats</div>
         <div className="v">Which steps work, which fail, and how long they take. No song names, links
           or files. Our stats server never stores your IP address. Turning this off deletes
-          everything that was sent.{' '}
+          the reports you sent. Older anonymous totals stay.{' '}
           <button type="button" className="btn-link" onClick={() => setCatalogOpen(true)}>What's shared?</button>{' '}
           <a className="btn-link" href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy details</a></div>
         {t.enabled || held ? null
-        : t.pending_delete ? <div className="v">Turned off. What was sent is being deleted.</div>
-          : t.last_delete_confirmed ? <div className="v">Turned off. The delete was received: what was sent is
-            erased within the hour.</div> : null}
+        : t.pending_delete ? <div className="v">Turned off. The reports you sent are being deleted. Older
+            anonymous totals stay.</div>
+          : t.last_delete_confirmed ? <div className="v">Turned off. The delete was received: the reports you
+            sent are erased within the hour. Older anonymous totals stay.</div> : null}
         {error && <div className="err">{error}</div>}</div>
         <div className="actions"><Switch label="Share usage stats" checked={t.enabled || held} onChange={toggle} busy={busy}
           disabled={!t.available && !held} /></div></div>
       {t.enabled && t.id_prefix && <div className="srow"><div className="srow-body"><div className="k">Your ID</div>
         <div className="v mono">{t.id_prefix}…</div>
-        <div className="v">A new ID deletes what was sent under this one.</div></div>
+        <div className="v">A new ID deletes the reports sent under this one. Older anonymous totals
+          stay.</div></div>
         <div className="actions"><button className="btn-secondary" onClick={newId} disabled={busy}>New ID</button></div></div>}
       <div className="srow"><div className="srow-body"><div className="k">Status</div>
         <div className="v">{statusLine(t)}</div>

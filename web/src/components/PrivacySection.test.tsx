@@ -19,7 +19,7 @@ it('is off by default and turning it on calls PUT', async () => {
   fireEvent.click(sw)
   await waitFor(() => expect(put).toHaveBeenCalledWith(true))
   expect(await screen.findByText('abcd1234…')).toBeInTheDocument()
-  expect(screen.getByText(/Turning this off deletes everything that was sent/)).toBeInTheDocument()
+  expect(screen.getByText(/Turning this off deletes the reports you sent\. Older anonymous totals stay\./)).toBeInTheDocument()
 })
 
 it('turning it off calls PUT false and says the data is being deleted', async () => {
@@ -28,7 +28,7 @@ it('turning it off calls PUT false and says the data is being deleted', async ()
   render(<PrivacySection />)
   fireEvent.click(await screen.findByRole('switch', { name: 'Share usage stats' }))
   await waitFor(() => expect(put).toHaveBeenCalledWith(false))
-  expect(await screen.findByText('Turned off. What was sent is being deleted.')).toBeInTheDocument()
+  expect(await screen.findByText('Turned off. The reports you sent are being deleted. Older anonymous totals stay.')).toBeInTheDocument()
 })
 
 it('New ID calls POST and shows the new prefix', async () => {
@@ -103,7 +103,7 @@ it('says when the server refused a delete for good, and points to a bug report',
 it('keeps the description short and links to the website privacy page', async () => {
   vi.spyOn(api, 'telemetry').mockResolvedValue(off)
   render(<PrivacySection />)
-  expect(await screen.findByText(/Our stats server never stores your IP address\. Turning this off deletes everything that was sent\./)).toBeInTheDocument()
+  expect(await screen.findByText(/Our stats server never stores your IP address\. Turning this off deletes the reports you sent\. Older anonymous totals stay\./)).toBeInTheDocument()
   expect(screen.getByText(/No song names, links or files\./)).toBeInTheDocument()
   expect(screen.queryByText(/Cloudflare/)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: "What's shared?" })).toBeInTheDocument()
@@ -126,7 +126,7 @@ describe('stats switched off on this computer while an ID is still held (securit
     expect(screen.queryByRole('button', { name: 'New ID' })).toBeNull()
     fireEvent.click(sw)
     await waitFor(() => expect(put).toHaveBeenCalledWith(false))
-    expect(await screen.findByText('Turned off. What was sent is being deleted.')).toBeInTheDocument()
+    expect(await screen.findByText('Turned off. The reports you sent are being deleted. Older anonymous totals stay.')).toBeInTheDocument()
   })
 
   it('stays up while a delete is still owed, but cannot be turned back on', async () => {
