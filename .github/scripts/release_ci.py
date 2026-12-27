@@ -144,8 +144,12 @@ def newest_per_ref(runs: list[dict]) -> list[dict]:
 
 
 def missing_assets(tag: str, release: dict | None) -> set[str]:
-    have = {a["name"] for a in (release or {}).get("assets", []) if a["state"] == "uploaded" and a["size"]}
-    return release_assets(tag) - have
+    release = release or {}
+    have = {a["name"] for a in release.get("assets", []) if a["state"] == "uploaded" and a["size"]}
+    want = release_assets(tag)
+    if release.get("prerelease"):  # a tag that is not on main is published unsigned
+        want = {name for name in want if not name.endswith(".sig")}
+    return want - have
 
 
 def guard(tag: str, sha: str, tag_sha: str | None, releases: list[dict], *,

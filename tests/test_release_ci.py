@@ -5,6 +5,7 @@ import importlib.util
 import json
 import re
 import subprocess
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -334,6 +335,13 @@ def test_the_owner_hears_of_a_published_release_once():
     assert gh.comments[0]["body"].startswith("@EyalDelarea **v0.8.7 is published**")
 
 
+def test_a_pre_release_is_complete_without_signatures_and_a_release_is_not():
+    release = published()
+    release["assets"] = [a for a in release["assets"] if not a["name"].endswith(".sig")]
+    assert ci.missing_assets("v0.8.7", release) == {n for n in ci.release_assets("v0.8.7") if n.endswith(".sig")}
+    assert ci.missing_assets("v0.8.7", release | {"prerelease": True}) == set()
+
+
 def test_nothing_is_said_while_a_release_is_still_being_retried():
     gh = Fake([run()], {1: [unacquired(id=6)]}, pulls=[BUMP_PR])
     ci.notify(gh, T0)
@@ -462,6 +470,41 @@ def test_the_report_expects_the_files_the_workflow_publishes():
     text = step["run"].replace("${GITHUB_REF_NAME#v}", "9.9.9").replace("$intel_zip", "dist/Flackey-9.9.9-intel.zip")
     text = text.replace("$zip", "dist/Flackey-9.9.9.zip")
     assert set(re.findall(r"dist/([\w.-]*\w)", text)) == ci.release_assets("v9.9.9")
+
+
+def test_only_a_commit_on_main_is_signed():
+    steps = load("checks.yml")["jobs"]["release"]["steps"]
+    holders = [s for s in steps if "FLACKEY_UPDATE_SIGNING_KEY" in str(s)]
+    assert [s["name"] for s in holders] == ["Sign the update archive"]
+    assert holders[0]["if"] == "steps.channel.outputs.prerelease == 'false'"
+
+
+@pytest.mark.parametrize("prerelease", ["false", "true"])
+def test_publish_asks_for_signatures_on_a_release_only(tmp_path, prerelease):
+    """The Publish step itself, with `gh`, the guard and sha256sum stubbed and no `.sig` file present."""
+    if sys.platform == "win32":
+        pytest.skip("the release job runs on Linux")
+    step = next(s for s in load("checks.yml")["jobs"]["release"]["steps"] if s.get("name") == "Publish")
+    (tmp_path / "dist").mkdir()
+    for name in ci.release_assets("v9.9.9"):
+        if not name.endswith(".sig") and name != "SHA256SUMS":
+            (tmp_path / "dist" / name).write_text("x")
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    for name, body in {"gh": 'printf "%s\\n" "$@" > gh-args', "python3": 'echo latest=false > "$GITHUB_OUTPUT"',
+                       "sha256sum": "echo sums"}.items():
+        (stubs / name).write_text(f"#!/bin/sh\n{body}\n")
+        (stubs / name).chmod(0o755)
+    env = {"PATH": f"{stubs}:/usr/bin:/bin", "GITHUB_REF_NAME": "v9.9.9", "RUNNER_TEMP": str(tmp_path),
+           "PRERELEASE": prerelease}
+    done = subprocess.run(["bash", "-c", step["run"]], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, check=False)
+    if prerelease == "false":
+        assert done.returncode and ".sig is missing" in done.stdout
+    else:
+        assert done.returncode == 0, done.stderr
+        args = (tmp_path / "gh-args").read_text().split("\n")
+        assert "--prerelease" in args and "dist/SHA256SUMS" in args and not any(a.endswith(".sig") for a in args)
 
 
 def runs_when(condition: str, *, ref_type="branch", event="push", bump="", installer="", python="success") -> bool:

@@ -9,7 +9,7 @@
 #   - Windows (Flackey-Setup.exe), on every push *and* pull request -- nobody on the project has a
 #     Windows machine, so a PR's artifact, installed in a VM, is how a Windows change gets tried.
 # On a version tag both installers are published together as one GitHub Release: a release when the
-# tagged commit is on main, a pre-release (which the app and the site skip) when it is not.
+# tagged commit is on main, an unsigned pre-release (which the app and the site skip) when it is not.
 name: checks
 
 on:
@@ -706,8 +706,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       # A tag on main is a release. A tag anywhere else (a branch build handed to a tester) is published
-      # only as a pre-release: the in-app update check skips pre-releases, so no installed copy is ever
-      # offered a commit that has not reached main.
+      # only as a pre-release, without signatures: the in-app update check skips pre-releases, so no
+      # installed copy is ever offered a commit that has not reached main.
       - name: Tagged commit is on main, or this is a pre-release
         id: channel
         run: |
@@ -715,7 +715,7 @@ jobs:
           if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice title=Pre-release::$GITHUB_SHA is not on main; publishing $GITHUB_REF_NAME as a pre-release."
+            echo "::notice title=Pre-release::$GITHUB_SHA is not on main; publishing $GITHUB_REF_NAME as an unsigned pre-release."
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           fi
       - name: This tag may be published
@@ -768,6 +768,8 @@ jobs:
           $INTEL_ZIP_SHA256  dist/Flackey-${GITHUB_REF_NAME#v}-intel.zip
           SUMS
       - name: Sign the update archive
+        # Only a commit on main is signed: a pre-release never gets the key or a signature.
+        if: steps.channel.outputs.prerelease == 'false'
         # Here rather than in the mac job: this is the only step that needs the private key, and it
         # should not run alongside npm install and PyInstaller.
         #
@@ -821,9 +823,14 @@ jobs:
           assets=(dist/Flackey.pkg dist/Flackey.pkg.sha256
                   dist/Flackey-Intel.pkg dist/Flackey-Intel.pkg.sha256
                   dist/Flackey-Setup.exe dist/Flackey-Setup.exe.sha256)
-          # Every signed file is mandatory: installed copies refuse an update or installer without one.
-          for f in "$zip" "$zip.sig" "$intel_zip" "$intel_zip.sig" dist/Flackey.pkg.sig \
-                   dist/Flackey-Intel.pkg.sig dist/Flackey-Setup.exe.sig; do
+          required=("$zip" "$intel_zip")
+          # Every signature is mandatory on a release: installed copies refuse an update or installer
+          # without one. A pre-release is not signed, and must not carry one.
+          if [[ "$PRERELEASE" == "false" ]]; then
+            required+=("$zip.sig" "$intel_zip.sig" dist/Flackey.pkg.sig
+                       dist/Flackey-Intel.pkg.sig dist/Flackey-Setup.exe.sig)
+          fi
+          for f in "${required[@]}"; do
             [[ -f "$f" ]] || { echo "::error title=Missing asset::$f is missing."; exit 1; }
             assets+=("$f")
           done
@@ -835,6 +842,6 @@ jobs:
           GITHUB_OUTPUT="$RUNNER_TEMP/guard" python3 -I .github/scripts/release_ci.py guard
           channel=()
           grep -qx 'latest=true' "$RUNNER_TEMP/guard" || channel+=(--latest=false)
-          [[ "$PRERELEASE" == "true" ]] && channel+=(--prerelease)
+          [[ "$PRERELEASE" == "false" ]] || channel+=(--prerelease)
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" "${channel[@]}" \
             --verify-tag --title "Flackey ${GITHUB_REF_NAME#v}" --generate-notes
