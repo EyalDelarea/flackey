@@ -27,6 +27,18 @@
     <link rel="apple-touch-icon" href="img/apple-touch-icon.png" />
     <link rel="preload" as="image" href="img/silver-record-spin.webp" type="image/webp" />
     <link rel="stylesheet" href="site.css" />
+    <!-- Without JavaScript the Mac or Windows switch can't switch: show both downloads. -->
+    <noscript>
+      <style>
+        .os-picker,
+        .needs-script {
+          display: none;
+        }
+        .os-panel[hidden] {
+          display: block;
+        }
+      </style>
+    </noscript>
     <script src="site.js" defer></script>
     <script src="record.js" defer></script>
   </head>
@@ -109,6 +121,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path class="i-on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /><path class="i-off" d="m15.5 9.5 5 5m0-5-5 5" /></svg>
               <span class="film-sound-label">Sound on</span>
             </button>
+            <p class="film-failed" role="status" hidden>The film couldn’t load.</p>
           </div>
         </div>
       </section>
@@ -256,9 +269,9 @@
           </li>
         </ul>
       </section>
-      <section class="preview wrap" id="preview" aria-label="App showcase">
+      <section class="preview wrap" id="preview" aria-labelledby="preview-title">
         <div class="preview-card">
-          <p class="eyebrow">See it in action</p>
+          <h2 class="eyebrow" id="preview-title">See it in action</h2>
           <h3>Paste a track, or a whole playlist from Spotify or YouTube.</h3>
           <!-- A live recreation of the app's own download list rather than a screen
                recording: it animates at the display's refresh rate, stays sharp at
@@ -435,8 +448,7 @@
         </div>
       </section>
       <!-- One section for how it works and how files are checked. The ids
-           verification and lossless-check are kept for the privacy page's menu
-           and any old links. -->
+           verification and lossless-check are kept for any old links. -->
       <section class="how" id="how-it-works" aria-labelledby="how-title">
         <div class="how-steps wrap">
           <div class="section-heading">
@@ -527,7 +539,7 @@
                   <div class="ix-ceiling" aria-hidden="true"><span>Nothing above 16 kHz</span></div>
                 </div>
                 <div class="ix-panel">
-                  <ol class="ix-checks" aria-live="polite">
+                  <ol class="ix-checks">
                     <li class="ix-check">
                       <span class="ix-mark" aria-hidden="true">
                         <svg viewBox="0 0 24 24">
@@ -813,14 +825,13 @@
         </p>
         <div class="release-notes-list" id="release-notes-list" aria-live="polite">
           <p class="release-notes-status">
-            Loading release notes… They’re also on
+            <span class="needs-script">Loading release notes…</span> They’re also on
             <a href="https://github.com/EyalDelarea/flackey/releases" target="_blank" rel="noopener">GitHub releases</a>.
           </p>
         </div>
       </section>
       <section
         class="download-section"
-        id="download"
         aria-labelledby="download-title"
       >
         <!-- The record from straight above; the download sits on its label (record.js). -->
@@ -830,6 +841,8 @@
           <h2 id="download-title">
             Get the best quality available.<br /><span>Share it back.</span>
           </h2>
+          <!-- Where every Download link lands (site.css): the buttons have to be on screen. -->
+          <span class="download-spot" id="download"></span>
           <div class="os-picker" role="tablist" aria-label="Your computer">
             <button type="button" role="tab" id="os-tab-mac" aria-controls="os-mac" aria-selected="true">Mac</button>
             <button type="button" role="tab" id="os-tab-windows" aria-controls="os-windows" aria-selected="false" tabindex="-1">Windows</button>
@@ -875,7 +888,7 @@
             </p>
           </div>
           <div class="install">
-            <p class="install-head"><span class="install-eyebrow">Please read</span> Installing on a Mac</p>
+            <h3 class="install-head"><span class="install-eyebrow">Please read</span> Installing on a Mac</h3>
             <ol>
               <li>Download and open <strong>Flackey.pkg</strong> (<strong>Flackey-Intel.pkg</strong> on an Intel Mac).</li>
               <li>
@@ -889,11 +902,20 @@
               </li>
             </ol>
             <div class="gatekeeper" id="mac-unsigned">
-              <h3>macOS will say it can’t verify Flackey</h3>
+              <h4>macOS will say it can’t verify Flackey</h4>
               <p>
                 Flackey isn’t notarized yet, which needs a paid Apple Developer
-                account. macOS blocks anything unnotarized by default, so you’ll
-                see this the first time you open the installer:
+                account. macOS blocks anything unnotarized by default, and what to
+                do depends on your version.
+              </p>
+              <p>
+                <strong>macOS 12, 13 or 14:</strong> in your Downloads folder,
+                control-click the installer and choose <strong>Open</strong>, then
+                click <strong>Open</strong> again. The installer then runs normally.
+              </p>
+              <p>
+                <strong>macOS 15 or later:</strong> you’ll see this the first time
+                you open the installer:
               </p>
               <!-- A plain diagram of the system dialog, drawn rather than
                    screenshotted, so the one destructive button can be called out
@@ -942,11 +964,6 @@
                 Security.
               </p>
               <p class="gk-note">
-                On macOS 14 and earlier you could control-click the installer and
-                choose Open. macOS 15 removed that, so Privacy &amp; Security is
-                now the only route.
-              </p>
-              <p class="gk-note">
                 Rather not take our word for it? Flackey is open source — you can
                 read the code and
                 <a href="https://github.com/EyalDelarea/flackey">build it yourself</a>.
@@ -967,7 +984,7 @@
             </p>
           </div>
           <div class="install">
-            <p class="install-head"><span class="install-eyebrow">Please read</span> Installing on Windows</p>
+            <h3 class="install-head"><span class="install-eyebrow">Please read</span> Installing on Windows</h3>
             <ol>
               <li>Download and open <strong>Flackey-Setup.exe</strong>.</li>
               <li>
@@ -986,7 +1003,7 @@
               </li>
             </ol>
             <div class="gatekeeper" id="windows-unsigned">
-              <h3>Windows will say it protected your PC</h3>
+              <h4>Windows will say it protected your PC</h4>
               <p>
                 Flackey isn’t code-signed yet, so Microsoft Defender SmartScreen
                 doesn’t recognise it and shows this the first time you open the

@@ -19,13 +19,12 @@ When it finds a longer extended or club mix of a track, it offers it, and one cl
   <a href="https://github.com/EyalDelarea/flackey/actions/workflows/checks.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/EyalDelarea/flackey/checks.yml?branch=main&label=CI"></a>
   <a href="https://github.com/EyalDelarea/flackey/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/EyalDelarea/flackey/codeql.yml?branch=main&label=CodeQL"></a>
   <a href="https://github.com/EyalDelarea/flackey/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/EyalDelarea/flackey"></a>
-  <a href="https://github.com/EyalDelarea/flackey/releases"><img alt="GitHub All Releases" src="https://img.shields.io/github/downloads/EyalDelarea/flackey/total"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue.svg"></a>
   <img alt="Platform" src="https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon%20%2B%20Intel)%20%7C%20Windows%20x64-lightgrey">
 </p>
 
 <p align="center">
-  <img src="docs/img/readme/hero-spin.gif" alt="A silver vinyl record spinning as it emerges from a translucent Flackey sleeve" width="520">
+  <img src="docs/img/readme/hero-spin.gif" alt="A black Flackey record turning in the dark, a single lamp catching its grooves" width="640">
 </p>
 
 ## ⬇️ Download
@@ -34,8 +33,10 @@ Get the latest version from **[eyaldelarea.github.io/flackey](https://eyaldelare
 [releases page](https://github.com/EyalDelarea/flackey/releases). The setup screen does the rest.
 
 - **Mac** (macOS 12 or newer): open `Flackey.pkg` on an Apple Silicon Mac, `Flackey-Intel.pkg` on an Intel Mac. The installer isn't signed with an Apple
-  Developer ID, so macOS may block it the first time. Open **System Settings › Privacy & Security** and
-  click **Open Anyway**, or on macOS 14 and earlier control-click `Flackey.pkg` and choose **Open**.
+  Developer ID, so macOS blocks it the first time. On macOS 15 or later, click **Done** (not **Move to Trash**,
+  which deletes the installer), then open **System Settings › Privacy & Security** and click **Open Anyway**.
+  Confirm with Touch ID or your password, then click **Open Anyway** once more.
+  On macOS 12, 13 or 14, control-click the installer, choose **Open**, then click **Open** again.
   Step-by-step: [`packaging/README-for-friends.md`](packaging/README-for-friends.md).
 - **Windows** (64-bit Windows 10 or 11): run `Flackey-Setup.exe`. SmartScreen will probably say "Windows
   protected your PC"; click **More info**, then **Run anyway**. Step-by-step:
@@ -47,8 +48,8 @@ Once installed, Flackey updates itself from inside the app. Everything from
 ## ✨ See it in action
 
 <p align="center">
-  <img src="docs/img/readme/demo.gif" alt="Paste a link and watch Flackey search, download, and verify it">
-  <br><sub>Paste a link — Flackey searches, downloads, and verifies it against the source.</sub>
+  <img src="docs/img/readme/demo.gif" alt="A playlist link is pasted into Flackey; its three tracks are found, downloaded, checked and filed in the library">
+  <br><sub>Paste a link. Flackey finds each track, checks it and files it. (Sped up, with made-up tracks.)</sub>
 </p>
 
 <table>
@@ -132,8 +133,9 @@ automatically; in browser mode, `flackey start` prints a link with the key in it
 (`http://127.0.0.1:8765/#t=...`). Open that link, not the bare address.
 
 The first launch walks you through a short setup: pick the library folder,
-then sign in to Telegram (scan a QR code with the Telegram app, or use a
-phone number instead), then a Soulseek account. Either source can be
+choose the file format for lossless copies (AIFF, WAV or FLAC), then sign in
+to Telegram (scan a QR code with the Telegram app, or use a phone number
+instead), then a Soulseek account. Either source can be
 skipped and turned on later from Settings; with both off the app files
 nothing. A packaged build carries Flackey's own Telegram API keys; from a
 checkout, put yours in `.env` (`TELEGRAM_API_ID`, `TELEGRAM_API_HASH`) or

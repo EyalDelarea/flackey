@@ -20,14 +20,24 @@ It lists a **Chip** (Apple M1 or later: Apple Silicon) or a **Processor** (Intel
 2. Follow the macOS Installer steps. It puts `Flackey.app` in `/Applications`.
 3. Open Flackey from Applications and connect Telegram, Soulseek, or both.
 
-The installer is not signed or notarized with an Apple Developer account. If macOS says it cannot
-check `Flackey.pkg` for malicious software, open **System Settings › Privacy & Security**, scroll down
-and click **Open Anyway**. On macOS 14 and earlier you can instead control-click `Flackey.pkg`, choose
-Open, and confirm. Do this only for a `Flackey.pkg` you downloaded from the releases page above. To check
-you have the real file, compare its checksum with the `Flackey.pkg.sha256` file next to it on the release:
+The installer is not signed or notarized with an Apple Developer account, so macOS blocks it the first
+time you open it. What to do depends on your version of macOS:
+
+- **macOS 15 or later.** The warning has two buttons. Click **Done**, not **Move to Trash**: that one is
+  the blue default button, and it deletes the installer. Then open **System Settings › Privacy & Security**,
+  scroll down and click **Open Anyway**. Confirm with Touch ID or your password, then click **Open Anyway**
+  once more when the warning comes back. The button is there for about an hour; if it is gone, open the
+  installer again, click **Done**, and go straight back.
+- **macOS 12, 13 or 14.** In your Downloads folder, control-click the installer and choose **Open**, then
+  click **Open** again.
+
+Do this only for an installer you downloaded from the releases page above. To check you have the real file,
+compare its checksum with the file next to it on the release: `Flackey.pkg.sha256`, or
+`Flackey-Intel.pkg.sha256` on an Intel Mac.
 
 ```
-shasum -a 256 Flackey.pkg
+shasum -a 256 Flackey.pkg        # Apple Silicon
+shasum -a 256 Flackey-Intel.pkg  # Intel
 ```
 
 ## First run
@@ -75,5 +85,5 @@ Downloading works either way; sharing back is what needs the port.
 
 ## Known rough edges
 
-- Not signed with an Apple Developer ID or notarized, so macOS asks for the Open Anyway step above.
+- Not signed with an Apple Developer ID or notarized, so macOS blocks the installer until you allow it, as above.
 - Closing the window quits the app.
