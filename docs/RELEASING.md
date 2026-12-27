@@ -123,7 +123,7 @@ and `Flackey-Intel.pkg`, and `Flackey-Setup.exe`, all with the same key. It sign
 message naming the version and file, so a signature can't be replayed onto
 another release or file. `cryptography` is pinned to the version in `uv.lock`.
 A missing key or `.sig` fails the release: installed copies refuse unsigned
-updates.
+updates. Only a tag on `main` is signed (see Pre-releases).
 
 Release assets: `Flackey.pkg`, `Flackey.pkg.sha256`, `Flackey.pkg.sig`,
 `Flackey-X.Y.Z.zip`, `Flackey-X.Y.Z.zip.sig`, `Flackey-Intel.pkg`,
@@ -145,9 +145,9 @@ downloads only assets under this repo's releases URL:
 ## Pre-releases
 
 A tag on a commit that is **not on `main`** (say, a branch build for a tester)
-is published as a pre-release, not marked latest. The app and the download
-site skip pre-releases, so no installed copy is offered code that hasn't
-reached `main`.
+is published as a pre-release, not marked latest and without any `.sig` file:
+only commits on `main` are signed. The app and the download site skip
+pre-releases, so no installed copy is offered code that hasn't reached `main`.
 
 ## Download site
 

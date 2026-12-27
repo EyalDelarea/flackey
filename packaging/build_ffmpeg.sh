@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the slim ffmpeg and ffprobe a packaged Flackey carries (issue #137): FFmpeg 6.1.6 from its
+# Build the slim ffmpeg and ffprobe a packaged Flackey carries (issue #137): FFmpeg 6.1.7 from its
 # release tarball, pinned by SHA-256, configured with --disable-everything and then only the pieces
 # Flackey's own command lines use. The full static builds this replaces were 43 MB each; most of an
 # update download was codecs, filters and network protocols nothing here ever calls.
@@ -25,8 +25,8 @@
 # library asked for by name, and it is linked statically everywhere but macOS, where it is the system's.
 set -euo pipefail
 
-FFMPEG_VERSION=6.1.6
-FFMPEG_SHA256=d4fcb164028dd3beee5d92c0ac72e46aac6973c75ea12dc14de07bf8f407370a
+FFMPEG_VERSION=6.1.7
+FFMPEG_SHA256=bda602e66efa78163a8c6d3280b984f75e680d6fe4d521761fa8d72c816e2e08
 MACOS_MIN=12.0   # LSMinimumSystemVersion in Flackey.spec
 
 OUT="${1:?usage: build_ffmpeg.sh OUT_DIR}"
