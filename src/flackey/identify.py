@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from enum import StrEnum
 from typing import NamedTuple
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
@@ -133,7 +134,10 @@ def classify(text: str) -> tuple[RequestKind, str | None]:
     if not m:
         return RequestKind.TEXT, None
     url = m.group(0).rstrip(".,;)")
-    p = urlparse(url)
+    try:
+        p = urlparse(url)
+    except ValueError:                # "https://[...": no address at all
+        return RequestKind.TEXT, None
     host = p.netloc.lower()
     if host == "open.spotify.com":
         track_id = _spotify_entity_id(p.path, "track")
@@ -162,6 +166,99 @@ def classify(text: str) -> tuple[RequestKind, str | None]:
     if vid:
         return RequestKind.YT_TRACK, f"{p.scheme}://{name}/watch?v={vid}"
     return RequestKind.YT_TRACK, _clean_url(url)
+
+
+class UnsupportedLink(StrEnum):
+    """What kind of link was pasted when it is none Flackey reads (`unsupported_link`)."""
+    SOUNDCLOUD_TRACK = "soundcloud_track"
+    SOUNDCLOUD_PLAYLIST = "soundcloud_playlist"
+    SOUNDCLOUD = "soundcloud"          # a profile, or a short link that does not say what it leads to
+    NO_SCHEME = "no_scheme"            # YouTube or Spotify without its https://, which `classify` needs
+    OTHER = "other"
+
+
+_SCHEME_RE = re.compile(r"(?<![a-z0-9])[a-z][a-z0-9+.-]{1,30}://(?=[^\s/])", re.IGNORECASE)
+_SPOTIFY_URI_RE = re.compile(r"spotify:(?:track|album|playlist|artist|user|episode|show):\w", re.IGNORECASE)
+# What a link is copied with: quotes and brackets around it, the end of a sentence, and the invisible
+# direction marks a right-to-left page puts on it
+_AROUND_LINK = " \t\"'“”‘’«»<>()[]{},;!?\u200b\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff"
+_HOST_RE = re.compile(r"(?:[^\W_](?:[\w-]*[^\W_])?\.)+[a-z]{2,24}", re.IGNORECASE)
+_SOUNDCLOUD_HOSTS = ("soundcloud.com", "snd.sc", "soundcloud.app.goo.gl")
+_SUPPORTED_HOSTS = ("youtube.com", "youtu.be", "spotify.com", "spotify.link")
+_MUSIC_HOSTS = (*_SOUNDCLOUD_HOSTS, *_SUPPORTED_HOSTS, "bandcamp.com", "apple.com", "mixcloud.com", "deezer.com",
+                "deezer.page.link", "tidal.com", "beatport.com", "qobuz.com", "audiomack.com", "hearthis.at",
+                "music.amazon.com", "junodownload.com", "traxsource.com", "discogs.com")
+# Where a shared link to a track often leads through: short links and social media
+_LINK_HOSTS = ("bit.ly", "t.co", "t.me", "tinyurl.com", "goo.gl", "linktr.ee", "lnk.to", "ffm.to", "fanlink.to",
+               "fanlink.tv", "hypeddit.com", "smarturl.it", "song.link", "album.link", "odesli.co", "we.tl", "vk.com",
+               "instagram.com", "facebook.com", "fb.me", "fb.watch", "tiktok.com", "twitter.com", "x.com",
+               "vimeo.com", "twitch.tv", "reddit.com", "dropbox.com", "drive.google.com")
+# Endings that make "host/path" a web address on any host. Those that are words are left out ("Rock.me/Amadeus",
+# "Let.it/Be"): an odd title let through costs a search, a title refused as a link cannot be asked for.
+_TLDS = frozenset({"com", "net", "org", "io", "fm", "app", "tv", "info", "co", "ly", "gg", "cc", "gl", "ee", "de", "fr",
+                   "nl", "es", "se", "pl", "ru", "uk", "il", "eu", "ca", "au", "jp", "br", "ch", "dev", "xyz"})
+# The pages of a SoundCloud profile that are not tracks, though they sit where a track's name does
+_SOUNDCLOUD_PAGES = frozenset({"tracks", "albums", "reposts", "likes", "popular-tracks", "followers", "following",
+                               "comments", "spotlight", "toptracks"})
+_SOUNDCLOUD_SECTIONS = frozenset({"discover", "stream", "you", "search", "charts", "pages", "upload", "player",
+                                  "tags", "stations", "settings", "messages", "notifications", "terms-of-use"})
+
+
+def _on(host: str, domains: tuple[str, ...]) -> bool:
+    return any(host == d or host.endswith("." + d) for d in domains)
+
+
+def _split_host(link: str) -> tuple[str, str]:
+    """The host and what follows it, of a link without its scheme. Not `urlparse`, which raises on some of
+    what people paste ("https://[...")."""
+    m = re.match(r"([^/?#\\]*)(.*)", link, re.DOTALL)
+    host = m.group(1).rsplit("@", 1)[-1]
+    return re.sub(r":\d*$", "", host).rstrip(".").lower(), m.group(2)
+
+
+def _bare_link(token: str, alone: bool) -> tuple[str, str] | None:
+    """`token` as host and path when it reads as a web address without a scheme. Without a path ("Radio.fm",
+    "Girls.com") it is a title, unless it starts with "www." or is a known host and all that was pasted
+    (`alone`)."""
+    # also "//host", and the "https:/host" or "https//host" of a careless copy
+    host, path = _split_host(re.sub(r"^(?:https?:?)?/{1,2}", "", token, flags=re.IGNORECASE))
+    if not _HOST_RE.fullmatch(host):
+        return None
+    known = _on(host, _MUSIC_HOSTS + _LINK_HOSTS)
+    if path:
+        is_link = known or host.startswith("www.") or host.rsplit(".", 1)[-1] in _TLDS
+    else:
+        is_link = (known and alone) or (host.startswith("www.") and host.count(".") >= 2)
+    return (host, path) if is_link else None
+
+
+def _soundcloud_kind(host: str, path: str) -> UnsupportedLink:
+    parts = [p.lower() for p in re.split(r"[?#]", path, maxsplit=1)[0].split("/") if p]
+    if host.startswith("on.") or not _on(host, ("soundcloud.com",)):
+        return UnsupportedLink.SOUNDCLOUD
+    if "sets" in parts[1:3]:
+        return UnsupportedLink.SOUNDCLOUD_PLAYLIST
+    if len(parts) < 2 or parts[0] in _SOUNDCLOUD_SECTIONS or parts[1] in _SOUNDCLOUD_PAGES:
+        return UnsupportedLink.SOUNDCLOUD
+    return UnsupportedLink.SOUNDCLOUD_TRACK
+
+
+def unsupported_link(text: str) -> UnsupportedLink | None:
+    """The kind of link in `text`, for text `classify` found no supported link in; None when it holds no link
+    and is what somebody typed. A title with dots or slashes ("AC/DC", "will.i.am", "Pt.1/2") is not a link."""
+    if m := _SCHEME_RE.search(text):
+        host, path = _split_host(text[m.end():].split(maxsplit=1)[0].rstrip(_AROUND_LINK + "."))
+        return _soundcloud_kind(host, path) if _on(host, _SOUNDCLOUD_HOSTS) else UnsupportedLink.OTHER
+    if _SPOTIFY_URI_RE.search(text):
+        return UnsupportedLink.OTHER
+    tokens = [t for w in text.split() if (t := w.strip(_AROUND_LINK).rstrip("." + _AROUND_LINK))]
+    for token in tokens:
+        if link := _bare_link(token, alone=len(tokens) == 1):
+            host, path = link
+            if _on(host, _SOUNDCLOUD_HOSTS):
+                return _soundcloud_kind(host, path)
+            return UnsupportedLink.NO_SCHEME if _on(host, _SUPPORTED_HOSTS) else UnsupportedLink.OTHER
+    return None
 
 
 def _is_version(text: str) -> bool:

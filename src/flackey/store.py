@@ -669,9 +669,15 @@ class Store:
         where, params = [], []
         catalog_join = ""
         if search:
-            like = f"%{norm(search)}%"
-            where.append("(t.artist_norm LIKE ? OR t.title_norm LIKE ? OR t.mix_norm LIKE ? OR lower(c.label) LIKE ?)")
-            params += [like, like, like, like]
+            key = norm(search)
+            if key:
+                where.append("(t.artist_norm LIKE ? OR t.title_norm LIKE ? OR t.mix_norm LIKE ? "
+                             "OR lower(c.label) LIKE ?)")
+                params += [f"%{key}%"] * 4
+            else:                     # nothing but signs ("?", "é"): as typed, or every track would match
+                where.append("(instr(lower(t.artist), lower(?)) OR instr(lower(t.title), lower(?)) "
+                             "OR instr(lower(t.mix_name), lower(?)) OR instr(lower(c.label), lower(?)))")
+                params += [search.strip()] * 4
             catalog_join = "LEFT JOIN catalog_tracks c ON c.id=t.catalog_track_id"
         if playlist_id is not None:
             join = f"{catalog_join} JOIN playlist_tracks p ON p.track_id=t.id AND p.playlist_id=?"

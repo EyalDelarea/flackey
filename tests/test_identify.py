@@ -4,10 +4,12 @@ import pytest
 
 from flackey import identify
 from flackey.identify import (
+    UnsupportedLink,
     classify,
     parse_text,
     parse_version,
     parse_youtube_title,
+    unsupported_link,
 )
 from flackey.models import RequestKind
 
@@ -523,3 +525,94 @@ def test_a_peers_long_file_name_is_read_quickly(body):
     pick(files, Reference("Artist", "Title", "Extended Mix", 300), PickPolicy())
     parse_version(body + ")")
     assert time.perf_counter() - start < 2
+
+
+T, P, S, N, O = (UnsupportedLink.SOUNDCLOUD_TRACK, UnsupportedLink.SOUNDCLOUD_PLAYLIST, UnsupportedLink.SOUNDCLOUD,
+                 UnsupportedLink.NO_SCHEME, UnsupportedLink.OTHER)
+
+
+@pytest.mark.parametrize("text,kind", [
+    ("https://soundcloud.com/artist/track-name", T),
+    ("http://www.soundcloud.com/artist/track-name?si=1&utm_source=clipboard", T),
+    ("https://m.soundcloud.com/artist/track-name", T),
+    ("soundcloud.com/artist/track-name", T),
+    ("www.soundcloud.com/artist/track-name/", T),
+    ("m.soundcloud.com/artist/track-name", T),
+    ("SoundCloud.com/Artist/Track", T),
+    ("HTTPS://SOUNDCLOUD.COM/artist/track", T),
+    ("https:/soundcloud.com/artist/track", T),
+    ("//soundcloud.com/artist/track", T),
+    ("(soundcloud.com/artist/track).", T),
+    ("\u200esoundcloud.com/artist/track\u200f", T),
+    ("https://soundcloud.com/artist/private-track/s-AbCdEf", T),
+    ("https://soundcloud.com/artist/track?in=someone/sets/their-set", T),
+    ("Listen to Track by Artist on #SoundCloud https://soundcloud.com/artist/track", T),
+    ("Artist - Track soundcloud.com/artist/track", T),
+    ("https://soundcloud.com/artist/sets/my-set", P),
+    ("soundcloud.com/artist/sets/my-set?si=1", P),
+    ("m.soundcloud.com/artist/sets/my-set/s-AbCdEf", P),
+    ("https://soundcloud.com/discover/sets/weekly::someone", P),
+    ("https://on.soundcloud.com/AbC123", S),
+    ("on.soundcloud.com/AbC123", S),
+    ("https://soundcloud.app.goo.gl/AbC", S),
+    ("https://snd.sc/AbC", S),
+    ("https://soundcloud.com/artist", S),
+    ("https://soundcloud.com/artist/likes", S),
+    ("soundcloud.com", S),
+    ("https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/tracks/1", S),
+    ("https://artist.bandcamp.com/track/some-track", O),
+    ("artist.bandcamp.com", O),
+    ("artist.bandcamp.com/album/some-album", O),
+    ("https://music.apple.com/us/album/x/1?i=2", O),
+    ("music.apple.com/us/album/x/1", O),
+    ("https://www.mixcloud.com/someone/a-set/", O),
+    ("mixcloud.com/someone/a-set", O),
+    ("https://soundcloud.com.evil.example/artist/track", O),
+    ("notsoundcloud.com/artist/track", O),
+    ("https://example.com", O),
+    ("www.example.com", O),
+    ("bit.ly/abc", O),
+    ("bit.ly", O),
+    ("sample bit.ly/abc", O),
+    ("Artist - Song example.de/x", O),
+    ("Artist - Song https://example.me/x", O),
+    ("listen artist.bandcamp.com/track/x now", O),
+    ("Artist - Song www.example.me/x", O),
+    ("example.com:8080/x", O),
+    ("some-label.co.uk/release", O),
+    ("t.me/channel/1", O),
+    ("www.example.shop", O),
+    ("https://[broken", O),
+    ("https://open.spotify.com/album/123", O),
+    ("spotify:track:11dFghVXANMlKmJXsNCbNl", O),
+    ("ftp://files.example/x", O),
+    ("youtube.com/watch?v=abc", N),
+    ("www.youtube.com/watch?v=abc", N),
+    ("youtu.be/abc", N),
+    ("open.spotify.com/track/11dFghVXANMlKmJXsNCbNl", N),
+])
+def test_a_link_flackey_does_not_read_is_known_for_one(text, kind):
+    assert classify(text) == (RequestKind.TEXT, None)
+    assert unsupported_link(text) is kind
+
+
+@pytest.mark.parametrize("text", [
+    "", "   ", "...", "/", "://", "Goasia - Love & Peace", "AC/DC", "AC/DC - T.N.T.", "will.i.am", "will.i.am/scream",
+    "will.i.am feat. Britney Spears - Scream & Shout", "Fred again.. - Delilah (pull me out of this)", "Fred again..",
+    "S.U.N. Project - Dance of the Witches", "L.S.D.", "R.E.M.", "R.I.O. - Shine On", "D.A.N.C.E.", "N.Y.C", "Mr.Brightside",
+    "t.A.T.u. - 30/30", "Pt.1/2", "Vol. 4/5", "Artist - Title pt.1/pt.2", "24/7", "12.05/13.05", "Up/Down", "N.E.R.D/Lapdance",
+    "Armin van Buuren vs. Vini Vici - Great Spirit", "Artist vs.Other - Title", "A/B vs. C/D", "St.Germain", "Dr.No",
+    "Artist - Title.mp3", "01.Artist-Title.flac", "Ph.D", "Selected.", "Kraftwerk - Dot.com", "The Orb - Girls.com (Remix)",
+    "Artist: Title", "Re: Stacks", "What's Up?/Yes", "¿Quién?", "עומר אדם - תל אביב", "Кино/Группа крови", "http", "www",
+    "Radio.fm", "Rock.me/Amadeus", "Falco - Rock.me/Amadeus", "Girls.com", "Let.it/Be", "SoundCloud", "Bandcamp - Friday", "Youtube Star", "M.I.A. - Paper Planes w/ Bun B", "Hi-NRG 1.5/2.0", "a@b.com x",
+])
+def test_a_typed_title_is_not_a_link(text):
+    assert classify(text) == (RequestKind.TEXT, None)
+    assert unsupported_link(text) is None
+
+
+def test_a_long_paste_is_read_quickly():
+    for text in ("a" * 50_000, "a." * 25_000, "a-" * 25_000 + "!", "/" * 50_000, "a://" * 12_000, "." * 50_000):
+        start = time.perf_counter()
+        unsupported_link(text)
+        assert time.perf_counter() - start < 1
