@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { insetTitlebar } from './platform'
+import { firstLaunch, insetTitlebar } from './platform'
 
 const setSearch = (search: string) => { window.history.replaceState(null, '', `/${search}`) }
 
@@ -9,6 +9,13 @@ afterEach(() => { setSearch('') })
 it('reads the inset flag from the query string', () => {
   expect(insetTitlebar()).toBe(false)
   setSearch('?titlebar=inset')
+  expect(insetTitlebar()).toBe(true)
+})
+
+it('reads the first-launch flag beside the inset one', () => {
+  expect(firstLaunch()).toBe(false)
+  setSearch('?titlebar=inset&launch=first')
+  expect(firstLaunch()).toBe(true)
   expect(insetTitlebar()).toBe(true)
 })
 

@@ -2,13 +2,14 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import './theme.css'
-import { insetTitlebar } from './platform'
+import { firstLaunch, insetTitlebar } from './platform'
 import { installZoom } from './zoom'
 import { adoptToken } from './session'
 import { api } from './api'
 
 adoptToken()
 if (insetTitlebar()) document.documentElement.classList.add('native')
+if (firstLaunch()) document.documentElement.classList.add('first-launch')
 installZoom()
 
 const root = createRoot(document.getElementById('root')!)

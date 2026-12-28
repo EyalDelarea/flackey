@@ -5,7 +5,8 @@ import type { Platform } from './api'
 // `?titlebar=inset` on macOS. Nothing more: the window's size is the owner's, chosen by dragging it and
 // remembered across launches by the launcher, so the page has no business asking for one.
 export const insetTitlebar = (): boolean => new URLSearchParams(window.location.search).get('titlebar') === 'inset'
-
+// `?launch=first` until setup is finished: the page is then black from its first frame, as Welcome is.
+export const firstLaunch = (): boolean => new URLSearchParams(window.location.search).get('launch') === 'first'
 
 // The OS the app runs on, from `/api/health`. A Mac until health has loaded, so the Mac rendering (the
 // only one there was) never flickers into other words on the way in. Provided once, by App.

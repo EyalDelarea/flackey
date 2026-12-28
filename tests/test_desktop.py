@@ -7,6 +7,7 @@ import threading
 import types
 import uuid
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -222,8 +223,8 @@ class Hook(list):
 class FakeWindow:
     def __init__(self, *args, **kwargs):
         self.args, self.kwargs = args, kwargs
-        self.events = types.SimpleNamespace(shown=Hook(), loaded=Hook(), closing=Hook(), closed=Hook(),
-                                            resized=Hook())
+        self.events = types.SimpleNamespace(before_show=Hook(), shown=Hook(), before_load=Hook(), loaded=Hook(),
+                                            closing=Hook(), closed=Hook(), resized=Hook())
         self.destroyed = False
 
     def create_file_dialog(self, dialog_type, directory="", **kwargs):
@@ -1103,6 +1104,8 @@ def test_run_in_window_insets_the_titlebar_once_the_page_is_loaded(monkeypatch, 
     desktop.run_in_window(settings=object())
     window = windows["window"]
     assert len(window.events.loaded) == 1
+    assert [handler.__qualname__ for handler in window.events.before_show] == ["PageCover.show"]
+    assert [handler.__qualname__ for handler in window.events.before_load] == ["PageCover.lay_over_content"]
     assert len(window.events.shown) == 0
 
 
@@ -1298,3 +1301,180 @@ def test_closing_with_usage_stats_switched_off_quits_quietly(monkeypatch, tmp_pa
     finally:
         telemetry.uninstall()
     assert not (data / "telemetry-session").exists()
+
+
+# --- the window before the page is drawn ----------------------------------------------------------------
+
+@pytest.mark.parametrize("platform", ["darwin", "win32"])
+@pytest.mark.parametrize("dark", [False, True])
+@pytest.mark.parametrize("setup_done", [False, True])
+def test_the_empty_window_has_the_colour_of_the_page_it_is_waiting_for(monkeypatch, tmp_path, platform, dark,
+                                                                       setup_done):
+    """Black before the black first-launch page, in either appearance. Afterwards the app's own light or
+    dark background, so no later launch flashes black."""
+    from flackey import desktop
+
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(desktop, "system_is_dark", lambda: dark)
+    windows, _, handle = _install_fake_webview(monkeypatch, tmp_path)
+    handle.setup_done = setup_done
+    covers = []
+
+    class Cover(desktop.PageCover):
+        def __init__(self, window, colour):
+            super().__init__(window, colour)
+            covers.append(colour)
+
+    monkeypatch.setattr(desktop, "PageCover", Cover)
+    desktop.run_in_window(settings=object())
+    window = windows["window"]
+    expected = "#000000" if not setup_done else "#1E1E1E" if dark else "#ECECEC"
+    assert window.kwargs["background_color"] == expected
+    assert covers == ([expected] if platform == "darwin" else [])
+    query = parse_qs(urlsplit(window.args[1]).query)
+    assert query.get("launch") == (None if setup_done else ["first"])  # the page starts black too
+    assert query.get("titlebar") == (["inset"] if platform == "darwin" else None)
+
+
+class FakeCover:
+    """The NSBox `PageCover` lays over the page."""
+    parent = None
+
+    @classmethod
+    def alloc(cls):
+        return cls()
+
+    def init(self):
+        return self
+
+    def setFrame_(self, frame):
+        self.frame = frame
+
+    def setFillColor_(self, colour):
+        self.colour = colour
+
+    def removeFromSuperview(self):
+        self.parent = None
+
+    def __getattr__(self, name):
+        return lambda *args: None
+
+
+class FakeContentView:
+    def __init__(self, name):
+        self.name = name
+
+    def bounds(self):
+        return f"{self.name} bounds"
+
+    def addSubview_(self, view):
+        view.parent = self.name
+
+
+def _covered_window(monkeypatch):
+    """A window with the AppKit `PageCover` touches faked. Returns (window, timers, scripts)."""
+    timers, scripts = [], []
+    helper = types.SimpleNamespace(callAfter=lambda fn: fn(), callLater=lambda s, fn: timers.append((s, fn)))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setitem(sys.modules, "PyObjCTools", types.SimpleNamespace(AppHelper=helper))
+    monkeypatch.setitem(sys.modules, "AppKit", types.SimpleNamespace(
+        NSColor=types.SimpleNamespace(
+            colorWithSRGBRed_green_blue_alpha_=lambda *rgba: tuple(round(c * 255) for c in rgba)),
+        NSBox=FakeCover, NSBoxCustom=4, NSNoTitle=0, NSViewWidthSizable=2, NSViewHeightSizable=16))
+    window = types.SimpleNamespace(
+        content=FakeContentView("placeholder"),
+        evaluate_js=lambda script, callback=None: scripts.append((script, callback)))
+    window.native = types.SimpleNamespace(contentView=lambda: window.content)
+    return window, timers, scripts
+
+
+def _loaded(cover):
+    """What `loaded` does, waiting for the question to have reached the page."""
+    cover.lift_when_drawn()
+    for thread in threading.enumerate():
+        if thread.name == "page-cover":
+            thread.join(5)
+
+
+def test_the_page_stays_covered_until_it_is_drawn(monkeypatch):
+    from flackey.desktop import PageCover
+
+    window, _, scripts = _covered_window(monkeypatch)
+    cover = PageCover(window, "#1E1E1E")
+    cover.show()
+    view = cover._view
+    assert view.colour == (30, 30, 30, 255)
+    assert (view.parent, view.frame) == ("placeholder", "placeholder bounds")
+    window.content = FakeContentView("web view")  # what pywebview does just before `before_load`
+    cover.lay_over_content()
+    assert (view.parent, view.frame) == ("web view", "web view bounds")
+    _loaded(cover)
+    assert view.parent == "web view"       # loaded, but nothing is on screen yet
+    script, drawn = scripts[0]
+    assert "requestAnimationFrame" in script
+    drawn(True)
+    assert view.parent is None
+    # A later navigation fires both events again, and must not cover the page.
+    cover.lay_over_content()
+    _loaded(cover)
+    assert view.parent is None and len(scripts) == 1
+
+
+def test_the_cover_goes_away_even_if_the_page_never_reports_back(monkeypatch):
+    from flackey.desktop import COVER_MAX_S, PageCover
+
+    window, timers, _ = _covered_window(monkeypatch)
+    cover = PageCover(window, "#1E1E1E")
+    cover.show()
+    view = cover._view
+    seconds, lift = timers[0]
+    assert seconds == COVER_MAX_S
+    lift()
+    assert view.parent is None
+
+
+def test_a_page_that_cannot_be_asked_is_uncovered_at_once(monkeypatch):
+    from flackey.desktop import PageCover
+
+    window, _, _ = _covered_window(monkeypatch)
+
+    def refuse(script, callback=None):
+        raise RuntimeError("no page")
+
+    window.evaluate_js = refuse
+    cover = PageCover(window, "#1E1E1E")
+    cover.show()
+    view = cover._view
+    _loaded(cover)
+    assert view.parent is None
+
+
+def test_a_window_closed_before_the_page_answers_does_not_keep_the_app_running(monkeypatch):
+    """pywebview's `evaluate_js` never returns once the window is gone. Python waits for every thread that is
+    not a daemon before it exits, and the `loaded` handlers run on one that is not."""
+    from flackey.desktop import PageCover
+
+    window, timers, _ = _covered_window(monkeypatch)
+    asked, closed = threading.Event(), threading.Event()
+    askers = []
+
+    def never_answers(script, callback=None):
+        askers.append(threading.current_thread())
+        asked.set()
+        closed.wait(10)
+
+    window.evaluate_js = never_answers
+    cover = PageCover(window, "#1E1E1E")
+    cover.show()
+    view = cover._view
+    handler = threading.Thread(target=cover.lift_when_drawn, daemon=False)  # as pywebview starts it
+    handler.start()
+    try:
+        assert asked.wait(5)
+        handler.join(5)
+        assert not handler.is_alive()
+        assert askers[0].daemon
+        timers[0][1]()  # the time limit still uncovers a page that never answers
+        assert view.parent is None
+    finally:
+        closed.set()

@@ -99,6 +99,11 @@ body { background: var(--window); color: var(--text); font: 13px/1.35 var(--sans
 /* Inside the native window the WKWebView is transparent and a vibrancy view sits behind it: only the
    sidebar (rgba) lets it through; every screen paints --window itself. */
 html.native body { background: transparent; }
+/* Before the first render there is no screen to paint, so the empty page does it, in the window's own colour
+   (`background_color` in src/flackey/desktop.py): black while the next thing to appear is Welcome. */
+#root:empty { background: var(--window); }
+html.first-launch #root:empty, html.first-launch .app-loading.starting { background: #000; }
+html.first-launch .app-loading.starting { color: rgba(255,255,255,.68); }
 h1, h2, p { margin: 0; }
 button, input { font: inherit; color: inherit; }
 button { cursor: default; }
