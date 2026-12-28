@@ -10,7 +10,7 @@ import pytest
 from flackey.fingerprint import AcousticReference, FingerprintResult
 from flackey.models import CatalogTrack, Query, RequestKind, RequestState
 from flackey.picked import add_pick, read_typed
-from flackey.reference import PreviewLookup
+from flackey.reference import NO_MATCHING_PREVIEW, PreviewLookup
 from flackey.source import LosslessError, LosslessUnavailable
 from flackey.store import Store
 from flackey.tag import read_tags
@@ -27,7 +27,7 @@ pytestmark = requires_ffmpeg
 ARTIST, TITLE = "Hallucinogen", "LSD"
 REF = AcousticReference("deezer", "6025986", [[1, 2, 3]], [1, 2, 3], 0.0, 30.0)
 FOUND = PreviewLookup(REF, "deezer:6025986")
-NONE = PreviewLookup(None, "deezer has no previewable record for 'Hallucinogen LSD'")
+NONE = PreviewLookup(None, NO_MATCHING_PREVIEW)
 DOWN = PreviewLookup(None, "deezer search failed: ConnectError", unavailable=True)
 
 
@@ -181,8 +181,7 @@ async def test_a_doubtful_file_is_held_with_every_warning(env, fake, mismatch, p
     assert Path(rj.audio_path).parent == env.settings.rejected_dir
     told = json.loads(rj.analysis)["picked"]
     assert (told["warnings"], told["recording"], told["source_fmt"]) == (warnings, recording, "flac")
-    # until listening is enforced (the next change), the old button must not file it
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Listen to the file first"):
         await env.worker.accept_rejection(r.id)
     assert Path(rj.audio_path).exists() and env.library() == []
 
@@ -239,8 +238,7 @@ async def test_hostile_names_stay_inside_the_library(env):
     (LosslessError("no bytes", "first_byte_timeout"), 30, "sharer"),
     (LosslessError("Completed, Rejected", "transfer_failed"), 30, "offline"),
     (LosslessError("stopped", "transfer_timeout"), 30, "stopped"),
-    (LosslessUnavailable("slskd http 500", "http_5xx"), 30, "offline"),
-])
+    ])
 async def test_a_sharer_that_does_not_send_is_asked_again_and_then_it_says_so(env, error, wait_s, words):
     env.provider.download_error = error
     rid = env.pick()
@@ -256,6 +254,31 @@ async def test_a_sharer_that_does_not_send_is_asked_again_and_then_it_says_so(en
     env.provider.download_error = None
     await env.worker.retry(rid)
     assert env.store.get_request(rid).state == RequestState.QUEUED
+
+
+@pytest.mark.parametrize("when", ["before", "at the request", "during"])
+async def test_soulseek_being_down_is_not_blamed_on_the_sharer(env, when):
+    if when == "before":
+        env.provider.health_status = "unreachable"
+    elif when == "at the request":
+        env.provider.download_error = LosslessUnavailable("slskd http 500", "http_5xx")
+    else:
+        async def cut_off(file, **kw):
+            env.provider.health_status = "disconnected"
+            raise LosslessError("Completed, Errored", "transfer_failed")
+        env.provider.download = cut_off
+    rid = env.pick()
+    r = await env.run(rid)
+    assert r.state == RequestState.QUEUED and r.flag_reason == "Soulseek isn't connected right now."
+    await env.run(rid)
+    r = await env.run(rid)
+    assert r.state == RequestState.ERROR and "sharer" not in r.error_message and "another copy" not in r.error_message
+
+
+async def test_a_version_that_is_a_name_with_original_in_it_reaches_the_library_whole(env):
+    r = await env.run(version="Original Sin Remix")
+    assert r.state == RequestState.DONE and env.library() == ["Hallucinogen/Hallucinogen - LSD (Original Sin Remix).aiff"]
+    assert read_tags(env.store.get_track(r.track_id).path)["title"] == "LSD (Original Sin Remix)"
 
 
 async def test_soulseek_still_signing_in_costs_no_try(env):

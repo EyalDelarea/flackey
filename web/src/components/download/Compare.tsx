@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from '../Icon'
 import PlayButton from './PlayButton'
 import type { SampleView, SamplesView } from '../../presentation'
@@ -6,10 +6,14 @@ import type { PlayerState } from './DownloadPage'
 
 interface Props { s: SamplesView; player: PlayerState; onPlay: (key: string, url: string) => void; onAccept: () => void
   /** For a held pick: it was played for `HEARD_S`, and Discard. */
-  onHeard?: (seconds: number) => void; onDiscard?: () => void }
+  onHeard?: (seconds: number) => void; onDiscard?: () => void
+  /** Keep was pressed and refused because the file, checked again, got a new warning. */
+  newWarning?: boolean }
 
 // Long enough to have heard it. The server asks for the same before it keeps the file.
 const HEARD_S = 3
+// The clock moves about four times a second, less often in a window behind others
+const MAX_STEP_S = 1.5
 
 /** "It says a different recording — is it?" answered by ear (issue #92).
  *
@@ -27,12 +31,19 @@ const HEARD_S = 3
  *
  *  A file the owner picked from a search (`s.pick`) can be kept only once it was listened to, and discarded
  *  at any time: nobody but the owner has said it is the right one. */
-export default function Compare({ s, player, onPlay, onAccept, onHeard, onDiscard }: Props) {
+export default function Compare({ s, player, onPlay, onAccept, onHeard, onDiscard, newWarning }: Props) {
   const listen = s.kind === 'listen'
   const pick = s.pick
   const at = pick && s.found && player.clock?.key === s.found.key ? player.clock.at : 0
   const [heardHere, setHeardHere] = useState(false)
-  useEffect(() => { if (at >= HEARD_S && !heardHere) { setHeardHere(true); onHeard?.(at) } }, [at, heardHere])
+  // Playing time, added up from the small steps the clock takes: a stall adds nothing, a jump is not listening
+  const heard = useRef({ at: 0, total: 0 })
+  useEffect(() => {
+    const step = at - heard.current.at
+    heard.current.at = at
+    if (step > 0 && step < MAX_STEP_S) heard.current.total += step
+    if (heard.current.total >= HEARD_S && !heardHere) { setHeardHere(true); onHeard?.(heard.current.total) }
+  }, [at, heardHere])
   const locked = pick != null && !pick.listened && !heardHere
   return (
     <div className="compare">
@@ -50,9 +61,10 @@ export default function Compare({ s, player, onPlay, onAccept, onHeard, onDiscar
           <button className="btn-primary" onClick={onAccept} disabled={locked} aria-describedby={pick ? 'keep-why' : undefined}>
             <Icon name="check" size={12} stroke={2.2} />Keep it anyway
           </button>
-          {pick && <button className="btn-secondary" onClick={onDiscard}>Discard</button>}
+          {pick && <button className="btn-secondary" onClick={onDiscard}>Discard file</button>}
           <span className="muted" id={pick ? 'keep-why' : undefined} aria-live={pick ? 'polite' : undefined}>{
-            pick ? locked ? 'Listen to the file first, then you can keep it.' : pick.note
+            pick ? !locked ? pick.note : newWarning ? 'There is a new warning. Listen again, then decide.'
+              : 'Listen to the file first, then you can keep it.'
             : listen ? 'Files this copy, tagged and named like any other track, and marked unverified.'
             : 'Files this copy, tagged and named like any other track.'}</span>
         </div>)}

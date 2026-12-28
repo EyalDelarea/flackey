@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from rapidfuzz import fuzz
@@ -190,3 +191,77 @@ def _pinned_by_length(query: Query, top: Candidate, eligible: list[Candidate]) -
     if candidate_release(top).is_original or not _within_slack(top, query.duration_s):
         return False
     return not any(_original(c) and _within_slack(c, query.duration_s) for c in eligible)
+
+
+# -- the strict comparison --------------------------------------------------------------------------------
+# For a file a person picked by hand. There the record found is all that says which recording it should be, so a
+# score that lets a perfect title and length outweigh another artist ("Horizon" by Zac Waters for Artbat's) is not
+# enough: artist, title and version must each be the same words. A doubt costs the check, never a wrong answer.
+
+_LETTERS = str.maketrans({"ø": "o", "æ": "ae", "œ": "oe", "ł": "l", "đ": "d", "ð": "d", "ı": "i", "&": " and ",
+                          "+": " and ", **dict.fromkeys("'’‘ʼ`´׳")})
+_CREDIT = re.compile(r"\b(?:feat|ft|featuring)\b", re.IGNORECASE)
+_LAST_BRACKET = re.compile(r"\s*[(\[]([^()\[\]]*)[)\]]\s*$")
+_BETWEEN_ARTISTS = frozenset({"and", "feat", "ft", "featuring", "x", "vs", "versus", "with"})
+_CUTS = frozenset({"mix", "version", "extended", "club", "radio", "edit", "dub", "instrumental"})
+_SAME_WORD = {"rmx": "remix", "remaster": "remastered"}
+STRICT_LENGTH_S = 10
+
+
+def _words(text: str | None) -> list[str]:
+    """The words of a name in any alphabet, without what people spell differently: capitals, accents on Latin
+    letters, punctuation, "&" for "and", "L.S.D." for "LSD"."""
+    out, latin = [], False
+    for c in unicodedata.normalize("NFD", unicodedata.normalize("NFKC", text or "").casefold().translate(_LETTERS)):
+        if unicodedata.category(c)[0] == "M":
+            if not latin:
+                out.append(c)             # in other alphabets a mark can make another word
+            continue
+        latin = "LATIN" in unicodedata.name(c, "")
+        out.append(c if c.isalnum() or c == "." else " ")
+    joined = re.sub(r"(?<=[^\W_])\.(?=[^\W_])", "", unicodedata.normalize("NFC", "".join(out)))
+    return joined.replace(".", " ").split()
+
+
+def _title_and_version(title: str, version: str | None) -> tuple[list[str], set[str]]:
+    """The title's words, and the words that name the version: the version given and whatever the title says in
+    brackets at its end, guest artists left out."""
+    named = [version or ""]
+    while True:
+        base, found = parse_version(title)
+        if found is None and (m := _LAST_BRACKET.search(title)):
+            base, found = title[:m.start()], m.group(1)
+        if found is None or not base.strip():
+            break
+        title = base
+        named.append(found)
+    if m := _CREDIT.search(title):
+        title = title[:m.start()]
+    words = {_SAME_WORD.get(w, w) for v in named for w in _words(_CREDIT.split(v)[0])}
+    if words - {"original"} <= _CUTS:
+        words.discard("original")         # "Original Mix"; not "Original Sin Remix"
+    return _words(title), words - {"mix", "version"}
+
+
+def same_title(title: str, version: str | None, other_title: str, other_version: str | None) -> bool:
+    """The same title and the same version, each word for word."""
+    a, b = _title_and_version(title, version), _title_and_version(other_title, other_version)
+    return bool(a[0]) and a == b
+
+
+def same_length(a: float | None, b: float | None) -> bool:
+    return not a or not b or abs(a - b) <= STRICT_LENGTH_S
+
+
+def same_credit(asked: str, main: str, others: list[str]) -> bool:
+    """Whether everybody `asked` names is credited on a record by `main` with `others`, `main` among them. In any
+    order; nobody has to name every guest."""
+    left = _words(asked)
+    for i, name in enumerate([main, *sorted(others, key=len, reverse=True)]):
+        words = _words(name)
+        at = next((k for k in range(len(left) - len(words) + 1) if left[k:k + len(words)] == words), None)
+        if at is not None and words:
+            left[at:at + len(words)] = ["and"]
+        elif i == 0:
+            return False
+    return set(left) <= _BETWEEN_ARTISTS

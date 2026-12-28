@@ -135,12 +135,12 @@ class FilingMixin:
         the PNG by, and with the request now DONE no page draws it. Only `audio_path` is cleared, because
         the file it pointed at has moved into the library."""
         req = self.store.get_request(request_id)
+        if self.store.picked_file(request_id) is not None:
+            # A picked file has its own rules: it must have been listened to, it may have no recording check to
+            # pass, and this would look its tags up as if it had.
+            return await self.keep_held_pick(request_id)
         if req.state != RequestState.REJECTED:
             raise ValueError(f"request {request_id} is {req.state.value}; only a rejected track can be kept anyway")
-        if self.store.picked_file(request_id) is not None:
-            # A picked file has its own rules: it may have no recording check to pass, and this would look its
-            # tags up as if it had.
-            raise ValueError("a file you picked yourself can't be kept this way")
         rejection = self.store.get_rejection_for_request(request_id)
         if rejection is None or not rejection.audio_path:
             raise ValueError("no copy of this track was kept, so there is nothing to keep; paste the link "

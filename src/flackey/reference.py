@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -16,9 +16,16 @@ from uuid import uuid4
 import httpx
 
 from .deezer import DeezerError, parse_track_json
-from .fingerprint import SUBFRAME_TRIMS_S, AcousticReference, FingerprintError, compare, fingerprint
-from .match import candidate_query, decide
-from .models import Candidate
+from .fingerprint import (
+    FPS,
+    SUBFRAME_TRIMS_S,
+    AcousticReference,
+    FingerprintError,
+    compare,
+    fingerprint,
+)
+from .match import candidate_query, decide, same_credit, same_length, same_title
+from .models import Candidate, is_original
 from .verify import VerifyError, probe
 from .youtube import fetch_audio, video_id
 
@@ -32,6 +39,12 @@ LOOKUP_LIMIT = 10
 DEEZER_TRIES = 3
 # Previews tried per request: the bot's menu is text-ordered, so the record is in the first few.
 IDENTIFY_MAX = 5
+# The shortest preview a picked file is checked against, about 27 s of audio; a normal one gives 221 frames.
+# Measured 2026-12-28 on 34 unrelated Deezer previews, every pair, at the 0.79 the check passes at: up to 0.93
+# with 24 to 96 frames, 0.80 with 140, 0.77 with 160 and 0.75 with 200. The closest were two techno tracks.
+MIN_PREVIEW_FRAMES = 200
+PREVIEWS_MAX = 3          # Deezer often has one recording on several albums
+NO_MATCHING_PREVIEW = "No matching preview was found, so the recording wasn't checked."
 # A 30 s preview is ~0.5 MB of 128 kbps MP3; ten times that is still nothing, and no more is ever read.
 MAX_PREVIEW_BYTES = 5 * 1024 * 1024
 
@@ -58,10 +71,10 @@ def _length_s(audio: Path) -> float:
     try:
         return probe(audio).duration_s
     except VerifyError as e:
-        raise FingerprintError(f"cannot read the video's audio: {e}") from e
+        raise FingerprintError(f"cannot read the audio's length: {e}") from e
 
 
-async def _preview_url(deezer_id: int, http: httpx.AsyncClient) -> str | None:
+async def _track_json(deezer_id: int, http: httpx.AsyncClient) -> dict:
     last = "no response"
     for i in range(DEEZER_TRIES):
         try:
@@ -75,13 +88,17 @@ async def _preview_url(deezer_id: int, http: httpx.AsyncClient) -> str | None:
                     # A refusal (its quota above all) comes back as a 200 with an error body. Read as "no
                     # preview" it would say something about the record that is only true of the moment.
                     raise FingerprintError(f"deezer lookup failed: {body['error']}")
-                return body.get("preview") or None
+                return body
             last = f"deezer http {r.status_code}"
             if r.status_code < 500:
                 break
         if i < DEEZER_TRIES - 1:
             await asyncio.sleep(0)
     raise FingerprintError(last)
+
+
+async def _preview_url(deezer_id: int, http: httpx.AsyncClient) -> str | None:
+    return (await _track_json(deezer_id, http)).get("preview") or None
 
 
 def _is_mp3(head: bytes) -> bool:
@@ -131,19 +148,29 @@ async def deezer_needles(deezer_id: int, http: httpx.AsyncClient, tmp_dir: Path,
     recording can be here at once. Raises FingerprintError when Deezer has no preview or the download
     fails. `cpu`, when given (a semaphore, or anything held the same way), is held around fpcalc only, not
     around the downloads."""
+    return await _preview_needles(await _preview_url(deezer_id, http), deezer_id, http, tmp_dir, cpu)
+
+
+async def _preview_needles(url: str | None, deezer_id: int, http: httpx.AsyncClient, tmp_dir: Path,
+                           cpu: AbstractAsyncContextManager | None, min_frames: int = 0) -> list[list[int]]:
+    """`deezer_needles`, once the preview's address is known."""
+    if not url:
+        raise NoPreview("deezer has no preview for this track")
     tmp_dir.mkdir(parents=True, exist_ok=True)
     preview = tmp_dir / f"preview-{deezer_id}-{uuid4().hex[:8]}.mp3"
     try:
-        url = await _preview_url(deezer_id, http)
-        if not url:
-            raise NoPreview("deezer has no preview for this track")
         preview.write_bytes(await _download_preview(url, http))
         # No length bound: the preview is already 30 s, and asking ffmpeg to cut it would re-encode the
         # trim-0 needle that today's check reads straight off the file.
-        if cpu is None:
-            return await _to_thread_settled(_needles, preview, 0.0, None)
-        async with cpu:
-            return await _to_thread_settled(_needles, preview, 0.0, None)
+        async with cpu or nullcontext():
+            needles = await _to_thread_settled(_needles, preview, 0.0, None)
+            if min(len(n) for n in needles) < min_frames:
+                # The download was whole, or httpx would have refused it. So either this is all Deezer has, which
+                # no other try would change, or it is longer than what could be read of it, which one may.
+                if await _to_thread_settled(_length_s, preview) * FPS >= min_frames + FPS * 3:
+                    raise FingerprintError("the preview could not be read to its end")
+                raise NoPreview("the preview is too short to tell tracks apart")
+            return needles
     finally:
         preview.unlink(missing_ok=True)
 
@@ -180,7 +207,8 @@ async def search_deezer(text: str, http: httpx.AsyncClient, *, limit: int = LOOK
     another way on without it. Raises DeezerSearchError."""
     try:
         r = await http.get(DEEZER_SEARCH, params={"q": text, "limit": limit}, timeout=20)
-        r.raise_for_status()
+        if r.status_code != 200:              # not `raise_for_status`: its message has the address, with the name in it
+            raise DeezerError(f"deezer http {r.status_code}")
         body = r.json()
         if "error" in body:
             # Deezer answers a refused search -- its quota above all -- with a 200 and an error body. Read
@@ -237,28 +265,38 @@ class PreviewLookup:
 
 async def preview_reference(cand: Candidate, http: httpx.AsyncClient, tmp_dir: Path, *,
                             cpu: AbstractAsyncContextManager | None = None) -> PreviewLookup:
-    """The Deezer preview of the track `cand` describes, found by its artist, title, version and length. The
-    record must be one `decide` would have taken, as in `find_deezer_record`. Never raises for a lookup
-    that failed."""
-    want = candidate_query(cand)
+    """The Deezer preview of the track `cand` describes, for a file nothing else vouches for: the record has to
+    agree in artist, title, version and length, each on its own (`match.same_title`), and its preview has to be
+    long enough to tell tracks apart. Never raises for a lookup that failed."""
+    asked = f"{cand.artist} {cand.title}" + (f" {cand.mix_name}" if cand.mix_name and not is_original(cand.mix_name)
+                                             else "")
     try:
-        cands = await search_deezer(want.search_text(), http)
+        found = await search_deezer(asked, http)
     except DeezerSearchError as e:
         return PreviewLookup(None, f"deezer search failed: {e}", unavailable=True)
-    if not cands:
-        return PreviewLookup(None, "Deezer has no preview of this track")
-    decision = decide(want, cands, None)
-    if not decision.auto or decision.chosen is None or decision.chosen.deezer_id is None:
-        return PreviewLookup(None, f"Deezer has no preview of this track: {decision.reason}")
-    deezer_id = decision.chosen.deezer_id
-    try:
-        needles = await deezer_needles(deezer_id, http, tmp_dir, cpu=cpu)
-    except NoPreview:
-        return PreviewLookup(None, "Deezer has no preview of this track")
-    except (FingerprintError, OSError, ValueError) as e:
-        return PreviewLookup(None, f"deezer:{deezer_id}: {e or type(e).__name__}", unavailable=True)
-    return PreviewLookup(AcousticReference("deezer", str(deezer_id), needles, needles[0], 0.0, EXCERPT_S),
-                         f"deezer:{deezer_id}, {decision.reason}")
+    records = [c for c in found if same_title(cand.title, cand.mix_name, c.title, c.mix_name)
+               and same_length(cand.duration_s, c.duration_s)]
+    records.sort(key=lambda c: abs((c.duration_s or 0) - (cand.duration_s or 0)))      # Deezer's order breaks ties
+    failed = None
+    for c in records[:PREVIEWS_MAX]:
+        try:
+            # The full record: the search leaves out the other artists, and can leave out the version
+            track = await _track_json(c.deezer_id, http)
+            others = [str(a.get("name") or "") for a in track.get("contributors") or [] if isinstance(a, dict)]
+            if not (same_credit(cand.artist, c.artist, others)
+                    and same_title(cand.title, cand.mix_name, str(track.get("title") or c.title), c.mix_name)):
+                continue
+            needles = await _preview_needles(track.get("preview"), c.deezer_id, http, tmp_dir, cpu, MIN_PREVIEW_FRAMES)
+        except NoPreview as e:
+            log.info("deezer:%s is no use as a reference: %s", c.deezer_id, e)
+        except (FingerprintError, OSError, ValueError) as e:
+            failed = f"deezer:{c.deezer_id}: {e or type(e).__name__}"
+        else:
+            return PreviewLookup(AcousticReference("deezer", str(c.deezer_id), needles, needles[0], 0.0, EXCERPT_S),
+                                 f"deezer:{c.deezer_id}")
+    if failed:
+        return PreviewLookup(None, failed, unavailable=True)
+    return PreviewLookup(None, NO_MATCHING_PREVIEW)
 
 
 @dataclass(frozen=True)

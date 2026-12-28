@@ -13,6 +13,7 @@ from ..config import Settings
 from ..deezer import DeezerApi, DeezerError
 from ..inbox import UNSUPPORTED_WITH_SEARCH, BadLink, Inbox
 from ..models import FAILED_STATES, SWEEPABLE_STATES, TERMINAL_STATES, RequestState
+from ..picked import undecided
 from ..store import Store
 from ..telemetry import buckets
 from ..worker import CANCELLABLE, Worker, usage
@@ -72,6 +73,7 @@ def router(store: Store, worker: Worker, inbox: Inbox, bundles: Bundles, setting
         seen: dict[int, None] = {}
         for req in store.list_requests(open_states, limit=100_000) + store.list_recent_requests(limit=RECENT):
             seen.setdefault(req.id, None)
+        seen.update(dict.fromkeys(undecided(store)))      # however old: a file waits for the person's answer
         return [bundles.request(rid) for rid in sorted(seen, reverse=True)]
 
     @r.get("/requests/{rid}")
@@ -114,7 +116,7 @@ def router(store: Store, worker: Worker, inbox: Inbox, bundles: Bundles, setting
         action(name or "retry", before)
         return out
 
-    def kept(which: str, rejection, result: str) -> None:
+    def kept(which: str, rejection, result: str, picked: bool) -> None:
         """`keep_anyway`: which refusal was overruled -- its kind, tier, reason code and the detectors that
         fired, bucketed as `quality_check` sends them -- so a check that is overruled often shows up."""
         if not telemetry.enabled():
@@ -123,20 +125,21 @@ def router(store: Store, worker: Worker, inbox: Inbox, bundles: Bundles, setting
             kind = getattr(rejection, "kind", None) if which == "keep_it_anyway" else "quality"
             telemetry.emit("keep_anyway", which=which, result=result,
                            rejection_kind=kind if kind in ("quality", "different_recording") else None,
-                           route="soulseek" if which == "keep_lossless" else "telegram",
+                           route="soulseek" if picked or which == "keep_lossless" else "telegram",
                            **usage.refusal_fields(rejection))
         except Exception:
             log.debug("usage stats: keep_anyway failed", exc_info=True)
 
     async def keep(rid: int, which: str, fn):
         rejection = store.get_rejection_for_request(rid) if which == "keep_it_anyway" else store.held_lossless(rid)
+        picked = store.picked_file(rid) is not None
         try:
             out = await act(rid, fn)
         except HTTPException:
-            kept(which, rejection, "failed")
+            kept(which, rejection, "failed", picked)
             raise
         state = out.get("state") if isinstance(out, dict) else None
-        kept(which, rejection, "filed" if state == "done" else "could_not_check")
+        kept(which, rejection, "filed" if state == "done" else "could_not_check", picked)
         return out
 
     async def act(rid: int, fn):
@@ -206,6 +209,17 @@ def router(store: Store, worker: Worker, inbox: Inbox, bundles: Bundles, setting
     async def accept(rid: int) -> dict:
         """"Keep it anyway" on a rejected row: file the copy the recording or quality check refused."""
         return await keep(rid, "keep_it_anyway", lambda: worker.accept_rejection(rid))
+
+    @r.post("/requests/{rid}/held/listened")
+    async def held_listened(rid: int, body: dict) -> dict:
+        """`{rejection_id, seconds}`: the page played this held picked file for that long. Keeping it with
+        `/accept` is refused until then."""
+        return await act(rid, lambda: worker.heard_held_pick(rid, body.get("rejection_id"), body.get("seconds")))
+
+    @r.post("/requests/{rid}/held/discard")
+    async def held_discard(rid: int, body: dict) -> dict:
+        """`{rejection_id}`: delete this held picked file. The row stays."""
+        return await act(rid, lambda: worker.discard_held_pick(rid, body.get("rejection_id")))
 
     @r.post("/requests/{rid}/keep-held")
     async def keep_held(rid: int) -> dict:
@@ -296,11 +310,12 @@ def router(store: Store, worker: Worker, inbox: Inbox, bundles: Bundles, setting
 
     @r.post("/requests/clear-failed")
     async def clear_failed() -> dict:
-        failed = store.list_requests(FAILED_STATES, limit=100_000)
+        held = set(undecided(store))        # not failed yet: a file waits for the person's answer
+        failed = [q for q in store.list_requests(FAILED_STATES, limit=100_000) if q.id not in held]
         rejections = [store.get_rejection_for_request(req.id) for req in failed]
         rejections += [store.held_lossless(req.id) for req in failed]      # issue #97
         attempts = [store.get_attempt_for_request(req.id) for req in failed]
-        removed = store.delete_requests(FAILED_STATES)
+        removed = store.delete_requests(FAILED_STATES, keep=held)
         for rid in removed:
             worker.forget_comparison(rid)
         for rejection in rejections:
@@ -324,7 +339,9 @@ def router(store: Store, worker: Worker, inbox: Inbox, bundles: Bundles, setting
     async def export_missing() -> dict:
         """Every failed track, one per line, as a text file for a shopping session (idea 8), shown in the
         file manager. Downloads where there is one, else Flackey's own data folder. Nothing is fetched."""
-        failed = sorted(store.list_requests(FAILED_STATES, limit=100_000), key=lambda q: q.id)
+        held = set(undecided(store))
+        failed = sorted((q for q in store.list_requests(FAILED_STATES, limit=100_000) if q.id not in held),
+                        key=lambda q: q.id)
         if not failed:
             raise HTTPException(409, "Nothing is missing: the Failed list is empty.")
         downloads = Path.home() / "Downloads"

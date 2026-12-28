@@ -233,7 +233,9 @@ export default function DownloadPage({ live, onReport, watching, names: kept, on
       .catch(err => setActionError(failMessage(err)))
       .finally(() => setExporting(false))
   }
-  const removeThese = (ids: number[]) => {
+  const removeThese = (counted: number[]) => {
+    // A download that turned into a file waiting for an answer while the confirm was open keeps its file
+    const ids = counted.filter(id => !live.bundles.get(id)?.picked?.held)
     setRemoving(true)
     api.removeRequests(ids)
       .then(async ({ removed, skipped }) => {
@@ -310,6 +312,7 @@ export default function DownloadPage({ live, onReport, watching, names: kept, on
   // How long each held file has been played. The server is told at once, so the answer outlives this page,
   // and again with Keep, which it refuses until it knows.
   const heard = useRef(new Map<string, number>())
+  const [keepRefused, setKeepRefused] = useState<ReadonlySet<number>>(new Set())
   const onHeard = (id: number, seconds: number) => {
     const held = live.bundles.get(id)?.picked?.held
     if (!held || held.listened || heard.current.has(heldKey(held))) return
@@ -321,8 +324,10 @@ export default function DownloadPage({ live, onReport, watching, names: kept, on
     if (!held) return
     const seconds = heard.current.get(heldKey(held))
     if (!held.listened && seconds != null) await api.heardHeld(id, held.rejection_id, seconds)
+    try { await api.accept(id) }
+    catch (err) { setKeepRefused(s => new Set(s).add(id)); throw err }
     // Refused with a new warning, the row has to show it
-    try { await api.accept(id) } finally { await refreshAfter() }
+    finally { await refreshAfter() }
   }
   const discardPick = async (id: number) => {
     const held = live.bundles.get(id)?.picked?.held
@@ -440,7 +445,7 @@ export default function DownloadPage({ live, onReport, watching, names: kept, on
         {groups.map(g => <Group key={g.key} g={g} view={view} whyOpen={whyOpen} onAction={onAction}
           onStopAll={ids => ids.forEach(id => onAction('cancel', id))} onChoose={(rid, cid) => { stop(); once(`choose:${rid}`, () => api.choose(rid, cid)) }}
           onGetAllExtended={ids => void getExtended(ids)}
-          player={{ playing, clock, slow, failed }} onPlay={onPlay} onHeard={onHeard} />)}
+          player={{ playing, clock, slow, failed }} onPlay={onPlay} onHeard={onHeard} keepRefused={keepRefused} />)}
       </div>
       </div>
       </>}

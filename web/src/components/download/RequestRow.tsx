@@ -45,9 +45,9 @@ interface Props { view: RowView; whyOpen?: boolean; onAction: (kind: RowAction['
   /** Everything the page's single audio element knows. It lives on the page because the element does; the
    *  row only spreads it over its cards, and reads one thing off it for its own title line. */
   player: PlayerState; onPlay: (key: string, url: string) => void
-  onHeard?: (rowId: number, seconds: number) => void }
+  onHeard?: (rowId: number, seconds: number) => void; newWarning?: boolean }
 
-export default function RequestRow({ view: v, whyOpen, onAction, onChoose, player, onPlay, onHeard }: Props) {
+export default function RequestRow({ view: v, whyOpen, onAction, onChoose, player, onPlay, onHeard, newWarning }: Props) {
   // `parked` washes a run of waiting rows into a band the eye can skip, at about half `washed` so it does
   // not compete with the rows that are actually asking for something.
   const cls = ['row', v.dimmed && 'dimmed', v.washed && 'washed', v.rejected && 'rejected',
@@ -174,7 +174,7 @@ export default function RequestRow({ view: v, whyOpen, onAction, onChoose, playe
                     onClick={() => onAction('keepHeld', v.id, undefined)}>Keep lossless</button>
           </div>
         </div>)}
-      {v.samples && <Compare key={v.samples.found?.key} s={v.samples} player={player} onPlay={onPlay} onHeard={s => onHeard?.(v.id, s)}
+      {v.samples && <Compare key={v.samples.found?.key} s={v.samples} player={player} onPlay={onPlay} newWarning={newWarning} onHeard={s => onHeard?.(v.id, s)}
         onAccept={() => onAction(v.samples!.pick ? 'keepPick' : 'accept', v.id, undefined)} onDiscard={() => onAction('discardPick', v.id, undefined)} />}
       {v.candidates && (<>
         <div className="candidates">{v.candidates.map(c => <CandidateCard key={c.id} c={c} onChoose={() => onChoose(v.id, c.id)}

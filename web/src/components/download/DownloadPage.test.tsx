@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, within, fireEvent, waitFor } from '@testing-library/react'
 import DownloadPage from './DownloadPage'
 import { useWatchedPlaylists } from './watchedPlaylists'
 import { ApiError, api } from '../../api'
@@ -1202,14 +1202,18 @@ it('unlocks Keep it anyway after three seconds of a picked file, and tells the s
     const keep = () => screen.getByRole('button', { name: /Keep it anyway/ })
     expect(keep()).toBeDisabled()
     expect(screen.getByText('Listen to the file first, then you can keep it.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Discard' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Discard file' })).toBeEnabled()
     fireEvent.click(container.querySelector('.compare .play, .compare button')!)
     expect(el.src).toContain('/api/rejections/5/audio')
-    tick(el, 2.9, 348)
-    expect(keep()).toBeDisabled()
-    tick(el, 3.1, 348)
+    for (const at of [0.5, 1, 1.5, 2, 2.5]) tick(el, at, 348)
+    tick(el, 200, 348)
+    expect(keep()).toBeDisabled()          // a jump is not listening
+    tick(el, 200.25, 348)
+    tick(el, 200.25, 348)
+    expect(keep()).toBeDisabled()          // nor is a stall
+    tick(el, 200.75, 348)
     expect(keep()).toBeEnabled()
-    expect(heard).toHaveBeenCalledWith(31, 5, 3.1)
+    expect(heard).toHaveBeenCalledWith(31, 5, 3.25)
     fireEvent.click(keep())
   })
   await waitFor(() => expect(accept).toHaveBeenCalledWith(31))
@@ -1224,10 +1228,33 @@ it('keeps a file already listened to at once, and discards one never played', as
   expect(screen.getByRole('button', { name: /Keep it anyway/ })).toBeEnabled()
   unmount()
   render(<DownloadPage live={makeLive([heldRow()])} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Discard file' }))
   await waitFor(() => expect(discard).toHaveBeenCalledWith(31, 5))
   expect(heard).not.toHaveBeenCalled()
   heard.mockRestore(); discard.mockRestore()
+})
+
+it('asks for another listen when keeping finds a new warning', async () => {
+  const accept = vi.mocked(api.accept).mockReset()
+    .mockRejectedValue(new ApiError(400, 'There is a new warning about this file. Listen to it again, then decide.'))
+  const { rerender } = render(<DownloadPage live={makeLive([heldRow(true)])} />)
+  fireEvent.click(screen.getByRole('button', { name: /Keep it anyway/ }))
+  await waitFor(() => expect(accept).toHaveBeenCalledWith(31))
+  expect(await screen.findByText(/There is a new warning about this file/)).toBeInTheDocument()
+  const again = heldRow()
+  again.picked!.held!.warnings = ['quality', 'different_recording']
+  rerender(<DownloadPage live={makeLive([again])} />)
+  expect(screen.getByRole('button', { name: /Keep it anyway/ })).toBeDisabled()
+  expect(screen.getByText('There is a new warning. Listen again, then decide.')).toBeInTheDocument()
+})
+
+it('leaves a file that is waiting for an answer out of every removal', async () => {
+  const remove = vi.mocked(api.removeRequests).mockReset().mockResolvedValue({ removed: [1], skipped: [] })
+  const { rerender } = render(<DownloadPage live={makeLive([mk(1, 'queued'), mk(31, 'fetching')])} />)
+  fireEvent.click(screen.getByRole('button', { name: /Remove these/ }))
+  rerender(<DownloadPage live={makeLive([mk(1, 'queued'), heldRow()])} />)
+  fireEvent.click(within(screen.getByRole('group', { name: 'Confirm removal' })).getByRole('button', { name: /^Remove/ }))
+  await waitFor(() => expect(remove).toHaveBeenCalledWith([1]))
 })
 
 it('puts a search in place of the list, and searches again for a pick that failed', async () => {

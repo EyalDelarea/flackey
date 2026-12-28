@@ -337,6 +337,14 @@ async def test_a_deezer_search_refused_with_a_200_is_an_error_not_an_empty_answe
     assert found is None and why.startswith("deezer search failed")
 
 
+async def test_a_failed_deezer_search_does_not_repeat_what_was_searched_for():
+    """Its reason goes to the log, and the log goes into bug reports."""
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(503))) as http:
+        with pytest.raises(DeezerSearchError) as e:
+            await search_deezer("Secret Name", http)
+    assert str(e.value) == "deezer http 503"
+
+
 async def test_deezer_search_keeps_only_previewable_records():
     def answer(request):
         return httpx.Response(200, json={"data": [
