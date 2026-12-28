@@ -48,20 +48,27 @@ MISSED = {
 }
 SHARER = frozenset({"queued", "first_byte_timeout", "transfer_timeout", "transfer_failed"})
 
+# The score a picked file's recording must reach. Nothing but the typed name chose the preview, so the 0.79 of
+# link downloads is too low: unrelated techno tracks reach it. Measured 2026-12-29 on 119 dance previews, 14,034
+# unrelated pairs: 15 at 0.79 or more, the highest 0.845. The same recording scored 0.976 or more as FLAC, MP3 or
+# AAC, at any offset and volume, and 0.87 to 0.99 after heavy equalising or limiting: the lowest of those are held.
+MATCH_MIN = 0.90
+
 
 @dataclass
 class Checked:
     """A landed file and what the checks said about it. `fingerprint` is None when no matching preview
-    was found, with `no_preview` saying so."""
+    was found, with `no_preview` saying so. `unsure`: there is one, and it neither matched nor clearly failed."""
     path: Path
     duration_s: float
     verdict: Verdict
     fingerprint: FingerprintResult | None
     no_preview: str
+    unsure: bool = False
 
     @property
     def doubtful(self) -> bool:
-        return not self.verdict.passed or (self.fingerprint is not None and self.fingerprint.status == "failed")
+        return not self.verdict.passed or self.unsure or (self.fingerprint is not None and self.fingerprint.status == "failed")
 
 
 class NotBrought(Exception):
@@ -258,9 +265,15 @@ class PickedMixin:
         else:
             self._publish_phase(req.id, "fingerprinting")
             fp = await self._fingerprint(tmp, reference)
+            unsure = fp.status == "matched" and (fp.score or 0) < MATCH_MIN
+            if unsure:
+                fp = replace(fp, status="skipped", reason=f"the comparison with the preview was not clear enough "
+                             f"(score {fp.score or 0:.2f}, a match is {MATCH_MIN:.2f})")
             rec.raw("fingerprint", {"preview": fp.preview, "track": fp.track})
             self.store.update_attempt(rec.id, fingerprint=fp.to_dict())
             rec.event("fingerprint", status=fp.status, score=fp.score, offset_s=fp.offset_s, reason=fp.reason)
+            if unsure:
+                return Checked(tmp, probed.duration_s, verdict, None, fp.reason, unsure=True)
             if fp.status not in ("matched", "failed"):
                 # There is a preview and it could not be compared: not an answer, and never "no preview"
                 raise NotBrought("fingerprint_unavailable")
@@ -300,7 +313,8 @@ class PickedMixin:
         else:
             self.store.upsert_catalog_track(catalog)
             self.store.update_request(req.id, catalog_track_id=catalog.id)
-        await asyncio.to_thread(write_tags, checked.path, catalog, verdict, artwork, source=rec.provider)
+        await asyncio.to_thread(write_tags, checked.path, catalog, verdict, artwork, source=rec.provider,
+                                doubt="" if fp is not None else "chosen by you, recording not checked")
         track = {
             "fmt": verdict.fmt, "bitrate_kbps": verdict.bitrate_kbps, "cutoff_hz": verdict.cutoff_hz,
             "artist": catalog.artist, "title": catalog.title, "mix_name": catalog.mix_name, "duration_s": seconds,
@@ -333,6 +347,8 @@ class PickedMixin:
         mismatch = fp is not None and fp.status == "failed"
         fake = not verdict.passed
         reasons = ([verdict.reason] if fake else []) + ([f"a different recording: {fp.reason}"] if mismatch else [])
+        if checked.unsure:
+            reasons.append(f"the recording couldn't be confirmed: {checked.no_preview}")
         # A refusal without a cutoff is a measured fact about the format, which listening cannot settle
         worth_hearing = not fake or bool(verdict.cutoff_hz)
         kept = self._keep_rejected(req, checked.path) if worth_hearing else None

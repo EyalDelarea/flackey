@@ -250,13 +250,26 @@ def same_length(a: float | None, b: float | None) -> bool:
     return not a or not b or abs(a - b) <= STRICT_LENGTH_S
 
 
-def same_credit(asked: str, main: str, others: list[str]) -> bool:
+def _bare(words: list[str]) -> list[str]:
+    """An artist's words without a "The" or "DJ" in front, which people leave out or add; never nothing."""
+    while len(words) > 1 and words[0] in ("the", "dj"):
+        words = words[1:]
+    return words
+
+
+def same_credit(asked: str, main: str, others: list[str], *, loose: bool = False) -> bool:
     """Whether everybody `asked` names is credited on a record by `main` with `others`, `main` among them. In any
-    order; nobody has to name every guest."""
+    order; nobody has to name every guest. `loose`: "Prodigy" is "The Prodigy" too, for a record that agrees in
+    everything else."""
     left = _words(asked)
     for i, name in enumerate([main, *sorted(others, key=len, reverse=True)]):
         words = _words(name)
         at = next((k for k in range(len(left) - len(words) + 1) if left[k:k + len(words)] == words), None)
+        if at is None and loose:
+            words = _bare(words)
+            at = next((k for k in range(len(left) - len(words) + 1) if left[k:k + len(words)] == words), None)
+        while loose and at and left[at - 1] in ("the", "dj"):
+            at, words = at - 1, [left[at - 1], *words]
         if at is not None and words:
             left[at:at + len(words)] = ["and"]
         elif i == 0:

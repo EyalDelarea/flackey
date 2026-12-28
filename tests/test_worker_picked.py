@@ -3,6 +3,7 @@ filed, held or tried again. Only fakes: no Soulseek, no Deezer, no Telegram."""
 
 import asyncio
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ from flackey.source import LosslessError, LosslessUnavailable
 from flackey.store import Store
 from flackey.tag import read_tags
 from flackey.verify import Disguised, ToolMissing, VerifyError
+from flackey.web.failure import diagnose, load
 from flackey.worker import MAX_ATTEMPTS
 from flackey.worker import lossless_attempt as lossless_attempt_mod
 from flackey.worker import picked as picked_mod
@@ -105,6 +107,7 @@ async def test_a_match_is_filed_with_the_typed_name_and_normal_tags(env):
         ARTIST, TITLE, "Extended Mix", "soulseek", "flac", 3)
     tags = read_tags(t.path)
     assert (tags["title"], tags["label"]) == ("LSD (Extended Mix)", "Sacred Technology")
+    assert tags["comment"].startswith("flackey: verified aiff · ")
     assert len(env.lookup.asked) == 1 and env.covers
     ev = env.evidence(r)
     assert ev["picked"] == {"recording": "matched"} and ev["recording_match"]["status"] == "matched"
@@ -121,6 +124,7 @@ async def test_no_preview_files_it_marked_unchecked_with_no_catalogue_details(en
     assert env.lookup.asked == [] and env.covers == []
     tags = read_tags(t.path)
     assert not any(tags.get(k) for k in ("label", "genre", "date", "isrc", "catalognumber"))
+    assert tags["comment"].startswith("flackey: unverified aiff, chosen by you, recording not checked · ")
     ev = env.evidence(r)
     assert ev["picked"] == {"recording": "not_checked", "reason": NONE.reason}
     assert "recording_match" not in ev and "fingerprint" not in ev
@@ -185,6 +189,26 @@ async def test_a_doubtful_file_is_held_with_every_warning(env, fake, mismatch, p
     with pytest.raises(ValueError):
         await env.worker.accept_rejection(r.id)
     assert Path(rj.audio_path).exists() and env.library() == []
+
+
+@pytest.mark.parametrize("score,filed", [(0.90, True), (0.89, False), (0.824, False)])
+async def test_a_score_unrelated_tracks_can_reach_is_not_a_match(env, score, filed):
+    """0.824 is what two unrelated techno tracks scored. Such a file is held, and nothing calls it a match."""
+    env.fp.result = replace(env.fp.result, status="matched", score=score)
+    r = await env.run()
+    assert (r.state == RequestState.DONE) == filed == bool(env.library()) == bool(env.lookup.asked)
+    seen = env.store.get_attempt_for_request(r.id)
+    if filed:
+        assert env.evidence(r)["picked"] == {"recording": "matched"}
+        return
+    rj = env.store.get_rejection_for_request(r.id)
+    told = json.loads(rj.analysis)["picked"]
+    assert r.state == RequestState.REJECTED and Path(rj.audio_path).read_bytes() == env.good.read_bytes()
+    assert (told["warnings"], told["recording"]) == ([], "not_checked") and f"{score:.2f}" in told["reason"]
+    assert "couldn't be confirmed" in rj.reason and "different recording" not in rj.reason
+    assert seen.fingerprint["status"] == "skipped" and seen.outcome == "fingerprint_failed"
+    line = diagnose(load(env.store, r.id))
+    assert "couldn't be confirmed" in line and "different recording" not in line
 
 
 async def test_a_file_that_could_not_be_held_is_an_error_not_a_silent_loss(env, monkeypatch):

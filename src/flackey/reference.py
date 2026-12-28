@@ -283,7 +283,7 @@ async def preview_reference(cand: Candidate, http: httpx.AsyncClient, tmp_dir: P
             # The full record: the search leaves out the other artists, and can leave out the version
             track = await _track_json(c.deezer_id, http)
             others = [str(a.get("name") or "") for a in track.get("contributors") or [] if isinstance(a, dict)]
-            if not (same_credit(cand.artist, c.artist, others)
+            if not (same_credit(cand.artist, c.artist, others, loose=bool(cand.duration_s and c.duration_s))
                     and same_title(cand.title, cand.mix_name, str(track.get("title") or c.title), c.mix_name)):
                 continue
             needles = await _preview_needles(track.get("preview"), c.deezer_id, http, tmp_dir, cpu, MIN_PREVIEW_FRAMES)

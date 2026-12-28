@@ -61,15 +61,16 @@ def _tags_from(catalog: CatalogTrack) -> str | None:
     return None
 
 
-def comment_for(verdict: Verdict, catalog: CatalogTrack, source: str = "deezer_bot") -> str:
+def comment_for(verdict: Verdict, catalog: CatalogTrack, source: str = "deezer_bot", doubt: str = "") -> str:
+    """`doubt`: what is not certain about a file the person picked by hand. With it the file is never "verified"."""
     # "unverified" on a file the owner kept after it failed the quality check, and on one the check could
     # not vouch for either way (issue #97): the tag travels with the file into every player, and must not
     # claim a check the file did not pass.
-    status = "verified" if verdict.level == "clear" else "unverified"
+    status = "verified" if verdict.level == "clear" and not doubt else "unverified"
     kind = f"{status} {verdict.bitrate_kbps} kbps" if verdict.fmt == "mp3" else f"{status} {verdict.fmt}"
     # "no edge found" rather than "cutoff 22.1 kHz": that number is what the check answers when it found no
     # edge at all, and a player showing it would be quoting a measurement nobody made (issue #97).
-    parts = [f"flackey: {kind}", edge_text(verdict.cutoff_hz, "cutoff"), _tags_from(catalog),
+    parts = [f"flackey: {kind}" + (f", {doubt}" if doubt else ""), edge_text(verdict.cutoff_hz, "cutoff"), _tags_from(catalog),
              f"via {source_label(source)}"]
     return " · ".join(p for p in parts if p)
 
@@ -84,7 +85,7 @@ def _known(value: str | None) -> str:
     return "" if value is None or value.strip() == PLACEHOLDER else value
 
 
-def _values(catalog: CatalogTrack, verdict: Verdict, source: str = "deezer_bot") -> dict[str, str]:
+def _values(catalog: CatalogTrack, verdict: Verdict, source: str = "deezer_bot", doubt: str = "") -> dict[str, str]:
     return {
         "title": catalog.display_title,
         "artist": catalog.artist,
@@ -101,7 +102,7 @@ def _values(catalog: CatalogTrack, verdict: Verdict, source: str = "deezer_bot")
         "bpm": "",
         "key": "",
         "mix": catalog.mix_name,
-        "comment": comment_for(verdict, catalog, source),
+        "comment": comment_for(verdict, catalog, source, doubt),
     }
 
 
@@ -334,8 +335,8 @@ ID3_EXTS = {".mp3", ".aiff", ".aif"}  # WAV has ID3 too, but also needs RIFF INF
 
 
 def write_tags(path: Path, catalog: CatalogTrack, verdict: Verdict, artwork: bytes | None,
-               artwork_mime: str = "image/jpeg", source: str = "deezer_bot") -> None:
-    v = _values(catalog, verdict, source)
+               artwork_mime: str = "image/jpeg", source: str = "deezer_bot", doubt: str = "") -> None:
+    v = _values(catalog, verdict, source, doubt)
     ext = path.suffix.lower()
     if ext in ID3_EXTS:
         _write_id3(path, v, artwork, artwork_mime)
