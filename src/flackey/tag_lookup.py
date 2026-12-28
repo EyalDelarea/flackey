@@ -35,7 +35,7 @@ from . import __version__
 from .catalog import with_original_date
 from .deezer import DeezerApi, DeezerError
 from .identify import parse_version
-from .models import CatalogTrack, norm
+from .models import CatalogTrack, norm, norm_pair
 from .version import arrangement, says_extended, says_remaster, split_version
 
 log = logging.getLogger(__name__)
@@ -151,13 +151,12 @@ def _artist_line(artists: list[dict]) -> str:
 def artist_matches(wanted: Wanted, artists: list[dict]) -> bool:
     if not artists:
         return False
-    first = norm(_discogs_name(artists[0].get("anv") or artists[0].get("name") or ""))
-    if first and first == norm(wanted.first_artist):
-        return True
-    names = {norm(_discogs_name(a.get("name") or "")) for a in artists}
-    if norm(wanted.first_artist) in names:
-        return True
-    return fuzz.token_sort_ratio(norm(wanted.artist), norm(_artist_line(artists))) >= 90
+    names = [artists[0].get("anv"), *(a.get("name") for a in artists)]
+    for name in names:
+        x, y = norm_pair(_discogs_name(name or ""), wanted.first_artist)
+        if x and x == y:
+            return True
+    return fuzz.token_sort_ratio(*norm_pair(wanted.artist, _artist_line(artists))) >= 90
 
 
 def _tracks(tracklist: list[dict]):
@@ -177,7 +176,7 @@ def check_track(wanted: Wanted, track: dict, release_artists: list[dict]) -> Tra
     """Whether a Discogs tracklist entry is the wanted recording: same artist, near-identical title, same
     version, and a length within the gate. Every rule must pass; a missing length fails the gate."""
     base, versions = split_title(track.get("title") or "")
-    score = fuzz.ratio(title_key(wanted.title), title_key(base))
+    score = fuzz.ratio(*norm_pair(title_key(wanted.title), title_key(base)))
     if score < TITLE_MIN:
         return TrackCheck(False, f"title {base!r} ({score:.0f})")
     if not artist_matches(wanted, track.get("artists") or release_artists):
@@ -382,7 +381,7 @@ def _same_label(a: str | None, b: str | None) -> bool:
     if not a or not b:
         return False
     strip = re.compile(r"\b(records?|recordings|music|ltd|inc)\b")
-    na, nb = norm(strip.sub(" ", norm(a))), norm(strip.sub(" ", norm(b)))
+    na, nb = norm_pair(strip.sub(" ", norm(a)), strip.sub(" ", norm(b)))
     return bool(na and nb) and (na == nb or fuzz.token_sort_ratio(na, nb) >= 90)
 
 

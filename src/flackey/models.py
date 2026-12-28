@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
+from rapidfuzz import fuzz
+
 
 class RequestKind(StrEnum):
     TEXT = "text"
@@ -99,15 +101,22 @@ def _is_foreign_letter(c: str) -> bool:
 def _keep_known(s: str) -> str:
     """`s` with a space for every character `norm` does not keep. A combining mark stays with a letter of
     another script: it is the vowel in "की" and "กี", and in Hebrew and Arabic it can make another word, where
-    calling two tracks one is the worse mistake."""
+    calling two tracks one is the worse mistake. A space goes between Latin and another script written
+    together ("Loveשיר"), so the Latin words are the ones `norm` read before it kept the others."""
     out: list[str] = []
     foreign = False                   # the last character kept is another script's, or a mark on one
     for c in s:
         if c.isascii():
+            if foreign:
+                out.append(" ")
             foreign = False
             out.append(c if c.isalnum() else " ")
             continue
-        foreign = _is_foreign_letter(c) or (foreign and unicodedata.category(c)[0] == "M")
+        if not foreign and _is_foreign_letter(c):
+            out.append(" ")
+            foreign = True
+        elif foreign:
+            foreign = _is_foreign_letter(c) or unicodedata.category(c)[0] == "M"
         out.append(c if foreign else " ")
     return "".join(out)
 
@@ -124,6 +133,48 @@ def norm(s: str | None) -> str:
     # its mark, stored apart, have always read as "e".
     s = _BEYOND_LATIN.sub(lambda m: unicodedata.normalize("NFC", m.group(0)), s)
     return " ".join(_keep_known(_JOINING_DOT.sub("", s)).split())
+
+
+def latin_part(normed: str) -> str:
+    """The Latin words and the numbers of a `norm`ed name."""
+    return normed if normed.isascii() else " ".join(w for w in normed.split() if w.isascii())
+
+
+def other_scripts_part(normed: str) -> str:
+    """What `latin_part` leaves out, without spaces: "좋은 날" is written "좋은날" as well."""
+    return "" if normed.isascii() else "".join(w for w in normed.split() if not w.isascii())
+
+
+_JAPANESE = frozenset({"HIRAGANA", "KATAKANA", "IDEOGRAPHIC"})     # written mixed with the CJK characters
+
+
+def _scripts(s: str) -> set[str]:
+    names = {re.split(r"[ -]", unicodedata.name(c, "?"), maxsplit=1)[0] for c in s if c.isalpha()}
+    return {"CJK" if n in _JAPANESE else n for n in names}
+
+
+def other_scripts_agree(a: str, b: str) -> bool:
+    """Whether what two `norm`ed names hold beyond Latin can be the same name: one has nothing there, both have
+    the same, or each is in a script of its own ("BTS 방탄소년단", "BTS 防弾少年団"), which says nothing."""
+    x, y = other_scripts_part(a), other_scripts_part(b)
+    return not x or not y or x == y or not _scripts(x) & _scripts(y)
+
+
+def norm_pair(a: str | None, b: str | None) -> tuple[str, str]:
+    """Both names `norm`ed, to be scored against each other. A name given in two scripts is often given in one
+    elsewhere ("Omer Adam עומר אדם", "Omer Adam"): where the Latin halves agree and the rest does not
+    contradict it, they are compared by those. For scores only. The library's own keys stay whole, or
+    "DJ עומר" would be "DJ"."""
+    x, y = norm(a), norm(b)
+    if x.isascii() and y.isascii():
+        return x, y
+    p, q = latin_part(x), latin_part(y)
+    shared = set(p.split()) & set(q.split())
+    # or one holds the other whole ("Good Day (feat. Eden)"); on two words, for "DJ" is in "DJ Shadow" too
+    agree = fuzz.token_sort_ratio(p, q) >= 90 or len(shared) >= 2 and shared in (set(p.split()), set(q.split()))
+    if p and q and agree and other_scripts_agree(x, y):
+        return p, q
+    return x, y
 
 
 # The least a Beatport record's title may agree with the request (token_set_ratio) and still name the file.

@@ -14,7 +14,15 @@ from rapidfuzz import fuzz
 from .config import Settings
 from .identify import parse_version
 from .match import candidate_release, candidate_version
-from .models import Candidate, CatalogTrack, is_original, norm
+from .models import (
+    Candidate,
+    CatalogTrack,
+    is_original,
+    latin_part,
+    norm,
+    norm_pair,
+    other_scripts_agree,
+)
 from .version import (
     EXTENDED,
     Version,
@@ -24,6 +32,7 @@ from .version import (
     says_extended,
     says_remaster,
     split_version,
+    version_words,
     with_remaster,
 )
 
@@ -179,8 +188,12 @@ def file_version(f: LosslessFile, ref: Reference) -> Version:
 
 def _extra_words(title: str, ref: Reference) -> list[str]:
     """The title words of a file name that are not the asked title's, up to a credit: "(feat. Sia)" is no
-    version."""
-    asked = set(norm(ref.title).split())
+    version, and nor is the title's name in another script, "Good Day (좋은 날)", unless the asked title has a
+    different one in that script."""
+    wanted = norm(ref.title)
+    if latin_part(wanted) and other_scripts_agree(wanted, title):
+        title = latin_part(title)
+    asked = set(wanted.split())
     extra = [t for t in title.split() if t not in asked]
     for i, t in enumerate(extra):
         if t in ("feat", "ft", "featuring"):
@@ -332,8 +345,10 @@ def _version_agrees(f: LosslessFile, ref: Reference) -> bool:
     words = set(norm(version or "").split()) | set(extra)
     if ref.is_original or split_version(ref.mix_name).is_original:
         return not (words & VERSION_WORDS) or "original" in words
-    want = [w for w in norm(_without_remaster_year(ref.mix_name)).split()
+    want = [w for w in version_words(_without_remaster_year(ref.mix_name)).split()
             if w not in VERSION_WORDS and not w.startswith("remaster")]
+    # "Skazi סקאזי Remix" is as often "Skazi Remix"
+    want = [w for w in want if w.isascii()] or want
     have = set(norm(f"{version or ''} {title}").split())
     return all(w in have for w in want)
 
@@ -390,16 +405,17 @@ def rank_same_song(f: LosslessFile, ref: Reference) -> int:
     idle peer: every track of the album said "remastered 2024" like the request, the right file said
     "(Remastered)", and version ranked first (2026-10-14). Still a ranker, not a rule: the fingerprint decides."""
     title, _ = file_title(f.name, ref.artist)
-    return 0 if fuzz.token_set_ratio(norm(ref.title), title) >= SAME_SONG_MIN else 1
+    return 0 if fuzz.token_set_ratio(*norm_pair(ref.title, title)) >= SAME_SONG_MIN else 1
 
 
 def rank_title(f: LosslessFile, ref: Reference) -> int:
     title, _ = file_title(f.name, ref.artist)
-    return -(int(fuzz.token_set_ratio(norm(ref.title), title)) // 10)
+    return -(int(fuzz.token_set_ratio(*norm_pair(ref.title, title))) // 10)
 
 
 def rank_artist(f: LosslessFile, ref: Reference) -> int:
-    return 0 if norm(first_artist(ref.artist)) in norm(f.path) else 1
+    artist, path = norm(first_artist(ref.artist)), norm(f.path)
+    return 0 if artist in path or (latin_part(artist) and latin_part(artist) in latin_part(path)) else 1
 
 
 # Spec §5: the hard rules reject only what can never satisfy the goal, and everything about identity ranks

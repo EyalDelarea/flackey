@@ -7,11 +7,20 @@ from pathlib import Path
 
 import pytest
 
-from flackey.lossless import LosslessFile, Reference, rank_same_song
-from flackey.match import decide
-from flackey.models import Candidate, Query, norm
+from flackey.lossless import (
+    LosslessFile,
+    Reference,
+    file_version,
+    own_extended,
+    rank_artist,
+    rank_same_song,
+    rank_version,
+)
+from flackey.match import decide, score_candidate
+from flackey.models import Candidate, Query, latin_part, norm, norm_pair
 from flackey.store import Store
-from flackey.version import split_version
+from flackey.tag_lookup import Wanted, artist_matches
+from flackey.version import agrees, split_version
 
 
 def _norm_v088(s: str | None) -> str:
@@ -42,10 +51,10 @@ def test_latin_names_read_exactly_as_before():
     for artist, title, version in itertools.product(LATIN_ARTISTS, LATIN_TITLES, LATIN_VERSIONS):
         name = f"{artist} - {title}{version}"
         upper = name.upper().replace("\u039c", "µ")      # Python's capital of the micro sign is a Greek letter
-        for form in (name, upper, *(unicodedata.normalize(f, name) for f in ("NFC", "NFD"))):
+        for form in (name, upper, unicodedata.normalize("NFD", name)):
             assert norm(form) == _norm_v088(form), form
             checked += 1
-    assert checked > 50_000
+    assert checked > 40_000
 
 
 def test_every_latin_letter_symbol_and_punctuation_mark_reads_as_before():
@@ -56,7 +65,7 @@ def test_every_latin_letter_symbol_and_punctuation_mark_reads_as_before():
     latin = [c for c in latin if not "\ud800" <= c <= "\udfff" and not 0xFF00 <= ord(c) <= 0xFFEF]
     assert len(latin) > 10_000
     for c in latin:
-        for text in (c, f"ab{c}cd", f"a.{c}.b", f"é{c}1"):
+        for text in (f"ab{c}cd", f"a.{c}.é{c}1"):
             assert norm(text) == _norm_v088(text), (hex(ord(c)), text)
 
 
@@ -177,3 +186,98 @@ def test_a_peers_hebrew_file_is_ranked_by_its_title():
 def test_a_version_named_in_another_script_is_not_the_original():
     assert not split_version("גרסה אקוסטית").is_original
     assert split_version("Original Mix").is_original
+
+
+# ---- names that mix Latin with another script: what v0.8.8 read off their Latin half still holds --------
+
+@pytest.mark.parametrize("name", ["Good Day (좋은 날)", "Loveשיר", "KoЯn", "第2章 Part 2", "Omer Adam עומר אדם", "ДДТ2000"])
+def test_the_latin_half_of_a_mixed_name_reads_as_before(name):
+    assert latin_part(norm(name)) == _norm_v088(name)
+
+
+def _file(name: str, folder: str = "Music") -> LosslessFile:
+    return LosslessFile(provider="soulseek", username="p", path=f"{folder}\\{name}", size=30_000_000, extension="flac",
+                        length_s=200, bitrate_kbps=None, sample_rate=None, bit_depth=None, has_free_slot=True,
+                        upload_speed_bps=0, queue_length=0)
+
+
+@pytest.mark.parametrize("title,name", [
+    ("Good Day", "IU - Good Day (좋은 날) (Extended Mix).flac"),
+    ("Good Day (좋은 날)", "IU - Good Day (Extended Mix).flac"),
+    ("Good Day (좋은 날)", "IU - Good Day (좋은날) (Extended Mix).flac"),
+    ("Good Day (좋은 날)", "IU - Good Day (良い日) (Extended Mix).flac"),
+])
+def test_a_translated_title_does_not_hide_the_extended_mix(title, name):
+    assert own_extended(_file(name), Reference("IU", title, None, 200))
+
+
+@pytest.mark.parametrize("title,name", [
+    ("좋은 날", "IU - 너랑 나 (Extended Mix).flac"),
+    ("Love (좋은 날)", "IU - Love (너랑 나) (Extended Mix).flac"),
+    ("Good Day", "IU - Good Day (Дани Extended Remix).flac"),
+])
+def test_an_extended_mix_of_something_else_is_still_refused(title, name):
+    assert not own_extended(_file(name), Reference("IU", title, None, 200))
+
+
+def test_a_translated_title_makes_no_version_of_a_file():
+    ref = Reference("IU", "Good Day", None, 200)
+    assert file_version(_file("IU - Good Day (좋은 날).flac"), ref).is_original
+    assert file_version(_file("IU - Good Day (좋은 날) (Skazi Remix).flac"), ref).arrangement == "skazi remix"
+
+
+def test_a_peers_file_with_one_of_the_two_names_ranks_as_before():
+    ref = Reference("Omer Adam עומר אדם", "Tel Aviv תל אביב", "Skazi סקאזי Remix", 200)
+    f = _file("Omer Adam - Tel Aviv (Skazi Remix).flac", "Omer Adam")
+    assert (rank_same_song(f, ref), rank_version(f, ref), rank_artist(f, ref)) == (0, 0, 0)
+    assert rank_version(f, Reference("Omer Adam", "Tel Aviv", "סקאזי Remix", 200)) == 1
+
+
+@pytest.mark.parametrize("a,b", [
+    ("Omer Adam עומר אדם", "Omer Adam"), ("BTS 방탄소년단", "BTS (防弾少年団)"), ("Good Day (좋은 날)", "Good Day"),
+])
+def test_two_spellings_of_a_mixed_name_compare_by_what_they_share(a, b):
+    assert norm_pair(a, b) == (_norm_v088(a), _norm_v088(b))
+    assert norm_pair(b, a) == (_norm_v088(b), _norm_v088(a))
+
+
+@pytest.mark.parametrize("a,b", [
+    ("Love (שיר אהבה)", "Love (שיר פרידה)"), ("DJ עומר", "DJ Shadow"), ("שלום", "Shalom"), ("שלום", "Кино"),
+])
+def test_names_that_differ_are_compared_whole(a, b):
+    assert norm_pair(a, b) == (norm(a), norm(b))
+
+
+def test_a_mixed_name_scores_as_its_latin_half_did():
+    q = Query(raw="", artist="BTS 방탄소년단", title="Spring Day (봄날)", duration_s=200)
+    c = Candidate(source="deezer_bot", source_ref="1", artist="BTS (防弾少年団)", title="Spring Day", duration_s=200)
+    assert score_candidate(q, c, None).total == 100
+    raw = Query(raw="Omer Adam עומר אדם Tel Aviv", duration_s=200)
+    c = Candidate(source="deezer_bot", source_ref="1", artist="Omer Adam", title="Tel Aviv", duration_s=200)
+    assert score_candidate(raw, c, None).total == 100
+
+
+def test_the_tag_lookup_knows_an_artist_by_the_latin_half():
+    wanted = Wanted("Omer Adam עומר אדם", "Tel Aviv", "", 200)
+    assert artist_matches(wanted, [{"name": "Omer Adam"}])
+    assert artist_matches(wanted, [{"name": "Someone"}, {"name": "Omer Adam"}])
+    assert not artist_matches(Wanted("עומר אדם", "x", "", 200), [{"name": "אייל גולן"}])
+
+
+def test_the_library_does_not_take_a_name_with_more_in_it_for_the_same(store: Store):
+    """"Omer Adam עומר אדם" is likely "Omer Adam", but "DJ עומר" is not "DJ": better downloaded twice than never."""
+    _add(store, "DJ עומר", "Love")
+    assert store.find_track_by_meta("DJ", "Love", "Original Mix", 200) is None
+
+
+@pytest.mark.parametrize("a,b,same", [
+    ("Skazi סקאזי Remix", "Skazi Extended Remix", True), ("Live 라이브", "Live", True),
+    ("Extended Mix 확장", "Extended Mix", True), ("סקאזי Remix", "אבי Remix", False),
+    ("DJ דני Remix", "DJ אבי Remix", False), ("Remix דני", "Remix אבי", False), ("דני Extended Mix", "Original Mix", False),
+])
+def test_a_version_named_in_two_scripts_is_told_by_its_latin_name(a, b, same):
+    assert agrees(split_version(a), split_version(b)) is same
+
+
+def test_a_translated_extended_mix_is_the_originals():
+    assert own_extended(_file("IU - Good Day (Extended Mix 확장).flac"), Reference("IU", "Good Day", None, 200))

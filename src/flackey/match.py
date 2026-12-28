@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from rapidfuzz import fuzz
 
 from .identify import parse_version
-from .models import Candidate, CatalogTrack, Query, norm
+from .models import Candidate, CatalogTrack, Query, norm_pair
 from .version import Version, agrees, record_version, release_counts, says_remaster, split_version
 
 THRESHOLD = 80
@@ -30,9 +30,6 @@ class Decision:
     auto: bool
     chosen: Candidate | None
     reason: str
-
-
-_norm = norm
 
 
 def _is_original(v: str) -> bool:
@@ -73,7 +70,7 @@ def candidate_query(cand: Candidate) -> Query:
 
 
 def versions_agree(a: str | None, b: str | None) -> bool:
-    return fuzz.token_set_ratio(_norm(a), _norm(b)) >= 80
+    return fuzz.token_set_ratio(*norm_pair(a, b)) >= 80
 
 
 def same_version(cand: Candidate, catalog: CatalogTrack, asked: str | None = None) -> bool:
@@ -120,12 +117,12 @@ def score_candidate(query: Query, cand: Candidate, catalog: CatalogTrack | None)
     if not ref_artist and not ref_title:
         ref_title = query.raw
         # token_sort: a candidate whose tokens are a subset of the query must not score 100
-        a = fuzz.token_sort_ratio(_norm(query.raw), _norm(f"{cand.artist} {cand.title}"))
+        a = fuzz.token_sort_ratio(*norm_pair(query.raw, f"{cand.artist} {cand.title}"))
         artist_pts = round(W_ARTIST * a / 100)
         title_pts = round(W_TITLE * a / 100)
     else:
-        artist_pts = round(W_ARTIST * fuzz.token_set_ratio(_norm(ref_artist), _norm(cand.artist)) / 100)
-        title_pts = round(W_TITLE * fuzz.token_set_ratio(_norm(ref_title), _norm(_candidate_title(cand))) / 100)
+        artist_pts = round(W_ARTIST * fuzz.token_set_ratio(*norm_pair(ref_artist, cand.artist)) / 100)
+        title_pts = round(W_TITLE * fuzz.token_set_ratio(*norm_pair(ref_title, _candidate_title(cand))) / 100)
     version_pts = _version_points(query, cand)
     # the video's length is what was asked for; a wrongly matched stored record must not redefine it
     ref_dur = query.duration_s or (catalog.duration_s if catalog else None)
