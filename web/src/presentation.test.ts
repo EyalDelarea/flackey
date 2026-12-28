@@ -1,6 +1,6 @@
 import type { BatchFinishView } from './presentation'
-import { STEP_TIPS, asSentence, compactFormat, batchFinishOf, waitingShelfOf, batchFinishText, bucketCounts, clearConfirmText, cutoffKhz, bucketOf, bulkRemoveOf, canRetry, failedSummary, gb, groupRows, matchesFilter, mmss, peerName, plural, presentRow, removeConfirmText, stageOf, stepIndex, sweptByRetryAll } from './presentation'
-import type { Bundle, Playlist, Request } from './api'
+import { STEP_TIPS, asSentence, compactFormat, batchFinishOf, waitingShelfOf, batchFinishText, bucketCounts, clearConfirmText, cutoffKhz, bucketOf, bulkRemoveOf, canRetry, failedSummary, gb, groupRows, isolated, matchesFilter, mmss, peerName, plural, presentRow, removeConfirmText, stageOf, stepIndex, sweptByRetryAll } from './presentation'
+import type { Bundle, PickWarning, Playlist, Request } from './api'
 
 const base: Request = { id: 1, created_at: '', updated_at: '', raw_text: 'Ace Ventura - Rezonate', kind: 'yt_track', state: 'queued',
   playlist_id: null, playlist_position: null, source_url: null, query_artist: 'Ace Ventura', query_title: 'Rezonate', query_version: null,
@@ -1014,14 +1014,14 @@ describe('matchesFilter', () => {
 
   it('matches on either axis, because the two unions share no value', () => {
     const parked = req({ state: 'queued', retry_after: '2026-09-06T10:15:00+00:00' })
-    expect(matchesFilter(parked, 'all')).toBe(true)
-    expect(matchesFilter(parked, 'progress')).toBe(true)     // bucket axis
-    expect(matchesFilter(parked, 'waiting')).toBe(true)      // stage axis
-    expect(matchesFilter(parked, 'search')).toBe(false)      // parked is not searching
-    expect(matchesFilter(req({ state: 'identifying' }), 'search')).toBe(true)
-    expect(matchesFilter(req({ state: 'error', failed_stage: 'download' }), 'download')).toBe(true)
-    expect(matchesFilter(req({ state: 'error', failed_stage: 'download' }), 'failed')).toBe(true)
-    expect(matchesFilter(req({ state: 'error', failed_stage: 'download' }), 'verify')).toBe(false)
+    expect(matchesFilter({ request: parked }, 'all')).toBe(true)
+    expect(matchesFilter({ request: parked }, 'progress')).toBe(true)     // bucket axis
+    expect(matchesFilter({ request: parked }, 'waiting')).toBe(true)      // stage axis
+    expect(matchesFilter({ request: parked }, 'search')).toBe(false)      // parked is not searching
+    expect(matchesFilter({ request: req({ state: 'identifying' }) }, 'search')).toBe(true)
+    expect(matchesFilter({ request: req({ state: 'error', failed_stage: 'download' }) }, 'download')).toBe(true)
+    expect(matchesFilter({ request: req({ state: 'error', failed_stage: 'download' }) }, 'failed')).toBe(true)
+    expect(matchesFilter({ request: req({ state: 'error', failed_stage: 'download' }) }, 'verify')).toBe(false)
   })
 })
 
@@ -1138,4 +1138,55 @@ describe('waitingShelfOf (idea 1)', () => {
     expect(items).toEqual([{ id: 1, title: 'Afgin – Echoes', why: 'Nobody sharing it came online',
       lastLook: 'looked 2 h ago', nextLook: 'next look in 4 h' }])
   })
+})
+
+describe('a file picked from a search', () => {
+  const file = { filename: 'a.flac', folder: 'f', extension: 'flac', size: 1, length_s: 348, sample_rate: 44100, bit_depth: 16 }
+  const held = (warnings: PickWarning[], listened = false) =>
+    bundle({ state: 'rejected' }, { picked: { ...file, held: { rejection_id: 5, warnings, listened, audio: '/api/rejections/5/audio' } } })
+  const deezer = { kind: 'deezer' } as Bundle['reference']
+
+  it('waits for the owner when a check doubts it: not failed, not finished, and nothing that removes it', () => {
+    const b = held(['quality', 'recording_not_checked'])
+    const v = presentRow(b, opts)
+    expect([v.bucket, v.stage, v.removable, v.action, v.reportable, v.searchAgain, v.outcome]).toEqual(['needs', 'choose', false, null, false, false, null])
+    expect(v.status).toBe('Kept aside, not in your library yet')
+    expect(v.checks.map(c => [c.label, c.say])).toEqual([
+      ['This looks like an MP3 saved as lossless', 'warn'], ["The recording couldn't be checked", 'warn']])
+    expect(v.samples).toMatchObject({ kind: 'listen', reference: null, found: { key: 'found:5:quality+recording_not_checked', url: '/api/rejections/5/audio' },
+      pick: { listened: false, note: 'Adds it to your library, marked with both warnings.' } })
+    expect(bucketCounts([b])).toMatchObject({ needs: 1, failed: 0 })
+    expect([matchesFilter(b, 'needs'), matchesFilter(b, 'failed')]).toEqual([true, false])
+    expect(failedSummary([b])).toEqual(failedSummary([]))
+  })
+
+  it('plays the recording asked for beside it when the recording is what is in doubt', () => {
+    const v = presentRow({ ...held(['different_recording'], true), reference: deezer }, opts)
+    expect(v.samples).toMatchObject({ kind: 'compare', reference: { key: 'ref:1' },
+      pick: { listened: true, note: 'Adds it to your library under the name you gave it.' } })
+  })
+
+  it('offers another search, and says the same file is tried again, when it failed', () => {
+    const v = presentRow(bundle({ state: 'error', failed_stage: 'download', attempts: 1,
+      error_message: 'The sharer went offline. Try again, or search again and pick another copy.' }, { picked: file }), opts)
+    expect([v.bucket, v.searchAgain]).toEqual(['failed', true])
+    expect(v.status).toContain('The sharer went offline.')
+    expect(v.status).not.toContain('pick another copy')
+    expect(v.outcome!.note).toMatch(/Try again asks for the same file\.$/)
+  })
+
+  it('says a discarded one was discarded, and nothing about its checks', () => {
+    const v = presentRow(bundle({ state: 'rejected' }, { picked: { ...file, held: null, discarded: true } }), opts)
+    expect([v.bucket, v.status, v.checks, v.reportable, v.searchAgain, v.removable]).toEqual(['failed', 'You discarded this file', [], false, true, true])
+  })
+
+  it('never tells anyone to paste a link that was never there', () => {
+    const v = presentRow(bundle({ state: 'rejected' }, { picked: file }), opts)
+    expect(v.outcome).toEqual({ retryable: false, note: 'Search again to pick another copy.' })
+  })
+})
+
+it("closes off a stranger's right-to-left name, and drops characters that reorder text", () => {
+  expect(isolated('owl_\u202egnp')).toBe('owl_gnp')
+  expect(isolated('ינשוף')).toBe('\u2068ינשוף\u2069')
 })

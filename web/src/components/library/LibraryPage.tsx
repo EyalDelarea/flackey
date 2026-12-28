@@ -209,7 +209,7 @@ export default function LibraryPage({ live, selectedPlaylist }: { live: Live; se
       {tracks.length === 0
         ? <div className="empty">{filtered
             ? <>No tracks match these filters. <button className="btn-link" onClick={clearFilters}>Clear filters</button></>
-            : 'Your finished tracks will appear here. Paste a link on the Downloads tab to add your first one.'}</div>
+            : 'Your finished tracks will appear here. Add your first one on the Downloads tab.'}</div>
         : visible.length === 0
         ? <div className="empty">No tracks match these filters. <button className="btn-link" onClick={clearFilters}>Clear filters</button></div>
         : folder === 'all' && !pl && !q

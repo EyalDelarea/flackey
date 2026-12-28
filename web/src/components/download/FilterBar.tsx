@@ -23,7 +23,7 @@ const CHIPS: Chip[] = [
   { key: 'search', label: 'Searching', views: ['active'],
     tip: 'Working out which track this is.' },
   { key: 'choose', label: 'Needs you', tone: 'amber', views: ['active'],
-    tip: 'More than one copy could fit. Waiting for you to pick.' },
+    tip: 'Waiting for you to pick a version, or to listen to a file and decide.' },
   { key: 'download', label: 'Downloading', views: ['active'],
     tip: 'Getting a copy, from Soulseek first, then Deezer.' },
   { key: 'verify', label: 'Verifying', views: ['active'],

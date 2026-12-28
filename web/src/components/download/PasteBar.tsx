@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { ApiError } from '../../api'
+import { useEffect, useRef } from 'react'
 import { usePlatform } from '../../platform'
 import Toolbar from '../Toolbar'
+import { readsAsLink } from './nameSearch'
+import type { NameSearch } from './nameSearch'
 
 /** Typing into a field, so a paste there is that field's own -- or inside an open dialog, which the link
  *  field sits behind and must not pull focus out of. */
@@ -9,9 +10,9 @@ const editing = (el: Element | null) =>
   el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable)
   || el?.closest('[aria-modal="true"]') != null
 
-export default function PasteBar({ onSubmit }: { onSubmit: (url: string) => Promise<string> }) {
-  const [url, setUrl] = useState(''); const [pending, setPending] = useState(false)
-  const [note, setNote] = useState<{ text: string; error: boolean } | null>(null)
+/** One box for both: a link is added, and anything else is a name to search Soulseek for. */
+export default function PasteBar({ names }: { names: NameSearch }) {
+  const { text, note, adding, open } = names
   const field = useRef<HTMLInputElement>(null)
   const platform = usePlatform()
   // ⌘V (Ctrl+V off the Mac) anywhere on the page pastes into the link field, as the empty page promises:
@@ -25,31 +26,24 @@ export default function PasteBar({ onSubmit }: { onSubmit: (url: string) => Prom
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [platform])
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!url.trim()) {
-      setNote({ text: 'Paste a YouTube, YouTube Music, or Spotify link first.', error: true })
-      return
-    }
-    if (pending) return
-    setPending(true); setNote(null)
-    try {
-      const summary = await onSubmit(url.trim())
-      setUrl(''); setNote({ text: summary, error: false }); setTimeout(() => setNote(n => n?.error ? n : null), 6000)
-    } catch (err) {
-      setNote({ text: err instanceof ApiError ? err.message : 'Something went wrong. Try again.', error: true })
-    } finally { setPending(false) }
-  }
+  // A refused link stays in the box, selected: typing the name replaces it
+  const refused = note != null && note.tone !== 'info' && text !== ''
+  useEffect(() => { if (refused) { field.current?.focus(); field.current?.select() } }, [refused])
+  const typed = text.trim()
+  const running = open?.phase.kind === 'searching' && open.query === typed
   return (
     <Toolbar>
-      <form className="pastebar" onSubmit={submit} aria-label="add link" role="form">
-        <label className="paste-label" htmlFor="download-link">Track or playlist link</label>
+      <form className="pastebar" onSubmit={e => { e.preventDefault(); names.submit() }} aria-label="add or search" role="form">
+        <label className="paste-label" htmlFor="download-link">Paste a link or type a track name</label>
         <div className="paste-controls">
-          <input id="download-link" ref={field} className="input" placeholder="YouTube, YouTube Music, or Spotify" value={url} onChange={e => setUrl(e.target.value)} />
-          <button className="btn-primary" type="submit" disabled={pending}>{pending ? 'Adding…' : 'Add'}</button>
+          <input id="download-link" ref={field} className="input" placeholder="YouTube or Spotify link, or artist and title"
+            dir="auto" autoComplete="off" autoCorrect="off" spellCheck={false} value={text} onChange={e => names.setText(e.target.value)} />
+          <button className="btn-primary" type="submit" disabled={adding || running}>
+            {adding ? 'Adding…' : typed && !readsAsLink(typed) ? 'Search' : 'Add'}</button>
         </div>
       </form>
-      {note && <div className={`note${note.error ? ' error' : ''}`} role="status" aria-live={note.error ? 'assertive' : 'polite'}>{note.text}</div>}
+      {note && <div className={`note${note.tone === 'long' ? ' under' : note.tone === 'error' ? ' error' : ''}`} role="status"
+        aria-live={note.tone === 'info' ? 'polite' : 'assertive'}>{note.text}</div>}
     </Toolbar>
   )
 }

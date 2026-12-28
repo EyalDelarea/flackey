@@ -1,8 +1,14 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import PasteBar from './PasteBar'
+import PasteBarView from './PasteBar'
+import { useNameSearch } from './nameSearch'
 import { ApiError } from '../../api'
 
-const LABEL = 'Track or playlist link'
+const LABEL = 'Paste a link or type a track name'
+
+/** The box as the page has it, its text and note held by the hook. */
+function PasteBar({ onSubmit }: { onSubmit: (url: string) => Promise<string> }) {
+  return <PasteBarView names={useNameSearch(onSubmit)} />
+}
 
 it('submits, clears, and shows the summary', async () => {
   const onSubmit = vi.fn(async () => 'Queued 3 of 5 from "Goa Set" (2 already in library)')
@@ -17,7 +23,7 @@ it('submits, clears, and shows the summary', async () => {
 it('shows the plain-language error under the field', async () => {
   const onSubmit = vi.fn(async () => { throw new ApiError(400, 'Paste a YouTube, YouTube Music, or Spotify link.') })
   render(<PasteBar onSubmit={onSubmit} />)
-  fireEvent.change(screen.getByLabelText(LABEL), { target: { value: 'hello' } })
+  fireEvent.change(screen.getByLabelText(LABEL), { target: { value: 'https://example.com/x' } })
   fireEvent.submit(screen.getByRole('form'))
   await waitFor(() => expect(screen.getByText(/Paste a YouTube, YouTube Music, or Spotify link/)).toBeInTheDocument())
 })
@@ -26,7 +32,7 @@ it('does not submit and shows a plain error when the field is empty', async () =
   const onSubmit = vi.fn(async () => 'unused')
   render(<PasteBar onSubmit={onSubmit} />)
   fireEvent.submit(screen.getByRole('form'))
-  await waitFor(() => expect(screen.getByText(/Paste a YouTube, YouTube Music, or Spotify link first/)).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByText('Paste a link or type a track name first.')).toBeInTheDocument())
   expect(onSubmit).not.toHaveBeenCalled()
 })
 

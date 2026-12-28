@@ -33,6 +33,16 @@ UNSUPPORTED = {
     UnsupportedLink.OTHER:
         "That link isn't supported. Paste a track or playlist link from YouTube, YouTube Music, or Spotify.",
 }
+# The same for SoundCloud where the app can search Soulseek by name, which is then the shorter way
+_SOUNDCLOUD_BY_NAME = "SoundCloud links aren't supported. Type the artist and track name to search Soulseek."
+UNSUPPORTED_WITH_SEARCH = {
+    **UNSUPPORTED,
+    UnsupportedLink.SOUNDCLOUD_TRACK: _SOUNDCLOUD_BY_NAME,
+    UnsupportedLink.SOUNDCLOUD: _SOUNDCLOUD_BY_NAME,
+    UnsupportedLink.SOUNDCLOUD_PLAYLIST:
+        "SoundCloud playlists aren't supported. Search for the tracks one by one by name, "
+        "or paste the same playlist from YouTube or Spotify.",
+}
 YT_FAIL = "Could not read that link. yt-dlp may need an update."
 SPOTIFY_FAIL = "Could not read that Spotify link."
 # A link that never got as far as YouTube or Spotify says nothing about yt-dlp or the link: the fix is
@@ -45,7 +55,12 @@ YT_PLAYLIST_GONE = "That playlist is gone or private."
 
 
 class BadLink(Exception):
-    """The message is plain language, meant to be shown under the paste bar."""
+    """The message is plain language, meant to be shown under the paste bar. `unsupported` is the kind of link
+    it was, when it is one Flackey does not read."""
+
+    def __init__(self, message: str, unsupported: UnsupportedLink | None = None):
+        super().__init__(message)
+        self.unsupported = unsupported
 
 
 @dataclass
@@ -168,7 +183,7 @@ class Inbox:
         kind, url = classify(text)
         if kind == RequestKind.TEXT or url is None:
             link = unsupported_link(text)
-            raise BadLink(NOT_A_LINK if link is None else UNSUPPORTED[link])
+            raise BadLink(NOT_A_LINK if link is None else UNSUPPORTED[link], link)
         if kind == RequestKind.SPOTIFY_TRACK:
             try:
                 track = await self.spotify_track(url)

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from ..identify import classify, unsupported_link
 from ..name_search import NameSearch
 from ..picked import add_pick, read_typed
 from ..store import Store
@@ -37,9 +38,13 @@ def router(names: NameSearch, store: Store, soulseek_set_up: Callable[[], bool])
     @r.post("")
     async def search(request: Request, body: dict) -> JSONResponse:
         """`{text, id?}`. `id` is the page's own name for this search, for `/cancel`. A page that goes away
-        cancels its search, and a new search cancels the one before, which answers "cancelled"."""
-        text, search_id = body.get("text"), body.get("id")
-        answer = await names.search(text if isinstance(text, str) else "",
+        cancels its search, and a new search cancels the one before, which answers "cancelled". Text that holds
+        a link answers "link" and is not searched for: the page sends it to `POST /api/requests` instead."""
+        typed, search_id = body.get("text"), body.get("id")
+        text = typed if isinstance(typed, str) else ""
+        if classify(text)[1] or unsupported_link(text):
+            return JSONResponse({"status": "link"})
+        answer = await names.search(text,
                                     search_id=search_id if isinstance(search_id, str) else None,
                                     gone=request.is_disconnected)
         if answer.status in PROBLEMS:

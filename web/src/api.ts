@@ -63,7 +63,23 @@ export interface Reference { kind:'youtube'|'deezer'; ref:string; excerpt_start_
 export interface Bundle { request:Request; candidates:Candidate[]; catalog:Catalog|null; track:Track|null; rejection:Rejection|null; attempt?:Attempt|null
   reference?:Reference|null
   /** A Soulseek copy the quality check refused, held beside whatever was filed instead (issue #97) */
-  held?:Rejection|null }
+  held?:Rejection|null
+  /** The Soulseek file the owner picked from a search by name. Null or absent on every other request. */
+  picked?:PickedFile|null }
+/** `held` while a check doubts the file and the owner has not decided: it is out of the library, there to be
+    heard at `audio`. `listened`: heard for long enough that it may be kept. */
+export interface PickedFile { filename:string; folder:string; extension:string; size:number; length_s:number|null
+  sample_rate:number|null; bit_depth:number|null
+  held?:{ rejection_id:number; warnings:PickWarning[]; listened:boolean; audio:string }|null
+  discarded?:boolean }
+export type PickWarning = 'quality'|'different_recording'|'recording_not_checked'
+/** One file from a search by name. `ref` names it to `pickResult`; `guess` is read from the file's name. */
+export interface SearchResult { ref:string; filename:string; folder:string; length_s:number|null; extension:string
+  bit_depth:number|null; sample_rate:number|null; size:number; free_slot:boolean; queue_length:number; sharers:number
+  in_library:boolean; guess:{ artist:string|null; title:string; version:string|null } }
+export interface SearchAnswer { status:'ok'|'no_results'|'cancelled'; results:SearchResult[]; total:number
+  /** MP3 and other files that are not listed */
+  hidden_formats:number; hidden_unsuitable:number }
 export interface Playlist { id:number; source_url:string; name:string; created_at:string; updated_at:string; track_ids:number[]; track_positions?:number[]; file:string }
 /** The "Flackey - New" playlist: what was filed since the owner last said they imported into Rekordbox.
     `through` is the newest of those tracks, sent back with "I've imported these". */
@@ -230,6 +246,16 @@ export const api = {
   retry: (rid: number) => post<Request>(`/api/requests/${rid}/retry`),
   /** Skip a waiting row's backoff; refused (400) once the row is no longer waiting. */
   tryNow: (rid: number) => post<Request>(`/api/requests/${rid}/try-now`),
+  /** Search Soulseek by name. "link": the text holds a link, so nothing was searched; send it to `submit`. */
+  search: (text: string, id: string, signal: AbortSignal) =>
+    call<SearchAnswer | { status: 'link' }>('/api/search', { method: 'POST', body: JSON.stringify({ text, id }), signal }),
+  cancelSearch: (id: string) => post<{ cancelled: boolean }>('/api/search/cancel', { id }),
+  pickResult: (pick: { ref: string; artist: string; title: string; version: string }) =>
+    post<{ status: 'added' | 'already_added'; request_id: number }>('/api/search/pick', pick),
+  /** The held file of a pick was played for this long; `accept` keeps it once it was heard. */
+  heardHeld: (rid: number, rejection_id: number, seconds: number) =>
+    post<unknown>(`/api/requests/${rid}/held/listened`, { rejection_id, seconds }),
+  discardHeld: (rid: number, rejection_id: number) => post<unknown>(`/api/requests/${rid}/held/discard`, { rejection_id }),
   accept: (rid: number) => post<Request>(`/api/requests/${rid}/accept`),
   /** Keep it anyway, for the lossless copy the quality check held back (issue #97) */
   keepHeld: (rid: number) => post<Request>(`/api/requests/${rid}/keep-held`),

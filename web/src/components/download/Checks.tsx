@@ -13,6 +13,7 @@ export default function Checks({ checks, after }: { checks: CheckView[]
   return (
     <div className="checks">
       {checks.map(c => {
+        if (c.say) return <span key={c.label} className={`say ${c.say}`}>{c.label}</span>
         // The reason rides on the app's own help tag: the Mac window (WKWebView) shows no `title` tooltip
         const check = <span key={c.label} className={`check${c.ok === null ? ' plain' : c.ok ? '' : ' bad'}`}>
           {c.ok !== null && <Icon name={c.ok ? 'check' : 'x'} size={11} stroke={2.4} />}

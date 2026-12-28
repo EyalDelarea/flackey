@@ -39,8 +39,10 @@ interface Props {
   /** Passed straight through to the rows: the page owns the one audio element, the group only
    *  hands it down. */
   player: PlayerState; onPlay: (key: string, url: string) => void
+  /** A held file was played for long enough to judge it. */
+  onHeard?: (rowId: number, seconds: number) => void
 }
-export default function Group({ g, view, whyOpen, onAction, onChoose, onStopAll, onGetAllExtended, player, onPlay }: Props) {
+export default function Group({ g, view, whyOpen, onAction, onChoose, onStopAll, onGetAllExtended, player, onPlay, onHeard }: Props) {
   const s = g.summary
   const [showUpNext, setShowUpNext] = useState(false)
   /* A 21-track album used to open as 21 identical "Next in line" rows, and the first screen showed none of
@@ -53,7 +55,7 @@ export default function Group({ g, view, whyOpen, onAction, onChoose, onStopAll,
   if (!fold && showUpNext) setShowUpNext(false)
   const rows = fold ? g.rows.filter(r => r.pill?.kind !== 'upnext') : g.rows
   const row = (r: GroupView['rows'][number]) => <RequestRow key={r.id} view={r} whyOpen={whyOpen.has(r.id)} onAction={onAction}
-    onChoose={onChoose} player={player} onPlay={onPlay} />
+    onChoose={onChoose} player={player} onPlay={onPlay} onHeard={onHeard} />
   // Offered, and not already being fetched: a press while some are running takes only the rest.
   const offered = g.rows.filter(r => r.extendedOffer?.state === 'offer')
   const waiting = offered.filter(r => !r.extendedOffer!.busy)

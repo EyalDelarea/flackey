@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Bundle } from '../../api'
-import { bucketOf } from '../../presentation'
+import { bucketFor } from '../../presentation'
 
-const isFinished = (b: Bundle) => ['failed', 'done'].includes(bucketOf(b.request.state))
+const isFinished = (b: Bundle) => ['failed', 'done'].includes(bucketFor(b))
 
 export interface WatchedPlaylists {
   /** Playlist id -> when it was first seen moving, which is where its finish card starts timing the run. */

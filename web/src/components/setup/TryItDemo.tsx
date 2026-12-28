@@ -45,6 +45,6 @@ export default function TryItDemo({ libraryRoot, soulseek, telegram }: { library
         </li>))}
     </ol>
     <p className="try-note">This is only a walkthrough; nothing was downloaded. Next, paste a real YouTube,
-      YouTube Music or Spotify link on the Download page.</p>
+      YouTube Music or Spotify link{soulseek && ', or type a track name,'} on the Download page.</p>
   </section>)
 }
