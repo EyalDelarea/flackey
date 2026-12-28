@@ -200,6 +200,9 @@ class Store:
         # How the last ask of the Telegram bot ended without a file, and when (`Request.bot_outcome`)
         self._ensure_column("requests", "bot_outcome", "TEXT")
         self._ensure_column("requests", "bot_asked_at", "TEXT")
+        # The Soulseek file a person picked by hand, as JSON (`picked.to_json`): this request fetches that
+        # file and no other. NULL on every other row.
+        self._ensure_column("requests", "picked_file", "TEXT")
         # The column was added with a DEFAULT of 0, which is a lie about any request that is parked right
         # now: being in awaiting_review *is* the record that it was sent for review. Without this the rung
         # would disappear from under the owner the moment they answered the question they came back to.
@@ -230,16 +233,17 @@ class Store:
     # ---- requests -------------------------------------------------------
     def add_request(self, raw_text: str, kind: RequestKind, *, source_url: str | None = None,
                     playlist_id: int | None = None, playlist_position: int | None = None,
-                    query: Query | None = None, interpretations: list[Query] | None = None) -> int:
+                    query: Query | None = None, interpretations: list[Query] | None = None,
+                    picked_file: str | None = None) -> int:
         q = query or Query(raw=raw_text)
         readings = (json.dumps([{"artist": r.artist, "title": r.title, "version": r.version} for r in interpretations])
                     if interpretations else None)
         cur = self.conn.execute(
             "INSERT INTO requests (created_at, updated_at, raw_text, kind, state, playlist_id, "
             "playlist_position, source_url, query_artist, query_title, query_version, query_duration_s, "
-            "interpretations) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "interpretations, picked_file) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (_now(), _now(), raw_text, str(kind), str(RequestState.QUEUED), playlist_id,
-             playlist_position, source_url, q.artist, q.title, q.version, q.duration_s, readings),
+             playlist_position, source_url, q.artist, q.title, q.version, q.duration_s, readings, picked_file),
         )
         self.conn.commit()
         rid = int(cur.lastrowid)
@@ -249,7 +253,7 @@ class Store:
     # Columns `Request` does not carry. The queue endpoint sends every field of every Request to the page on
     # each refresh, and these are worker-only: read them through their own methods below.
     _WORKER_COLUMNS = ("interpretations", "interpret_class", "interpret_reading", "lossless_verdict",
-                       "lossless_no_results", "drive_wait_path", "drive_wait_filing")
+                       "lossless_no_results", "drive_wait_path", "drive_wait_filing", "picked_file")
 
     def _row_to_request(self, r: sqlite3.Row) -> Request:
         d = dict(r)
@@ -296,6 +300,20 @@ class Store:
             f"SELECT * FROM requests WHERE source_url=? AND state NOT IN ({marks}) ORDER BY id LIMIT 1",
             [source_url] + [str(s) for s in TERMINAL_STATES]).fetchone()
         return None if r is None else self._row_to_request(r)
+
+    def picked_file(self, request_id: int) -> str | None:
+        """The file this request was made for, as `picked.to_json` wrote it; None on every other request."""
+        r = self.conn.execute("SELECT picked_file FROM requests WHERE id=?", (request_id,)).fetchone()
+        return None if r is None else r["picked_file"]
+
+    def open_request_for_pick(self, picked_file: str) -> int | None:
+        """The request already fetching this very file, or holding it for the person to listen to."""
+        marks = ",".join("?" * len(TERMINAL_STATES))
+        r = self.conn.execute(
+            f"SELECT id FROM requests WHERE picked_file=? AND (state NOT IN ({marks}) OR (state=? AND EXISTS ("
+            "SELECT 1 FROM rejections WHERE request_id=requests.id AND audio_path IS NOT NULL))) ORDER BY id LIMIT 1",
+            [picked_file] + [str(s) for s in TERMINAL_STATES] + [str(RequestState.REJECTED)]).fetchone()
+        return None if r is None else int(r["id"])
 
     def filed_request_for_url(self, source_url: str) -> Request | None:
         r = self.conn.execute(

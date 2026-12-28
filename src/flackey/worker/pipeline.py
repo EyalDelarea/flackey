@@ -27,6 +27,10 @@ class PipelineMixin:
     async def _process(self, request_id: int) -> None:
         self._bot_skipped.discard(request_id)   # a fact about one pass; this is a new one
         req = self.store.get_request(request_id)
+        picked = self.store.picked_file(request_id)
+        if picked is not None:
+            await self._process_picked(req, picked)      # that file only: nothing below applies to it
+            return
         query = req.query()
         if query.artist is None and query.title is None:
             query = parse_text(req.raw_text)
@@ -38,10 +42,10 @@ class PipelineMixin:
             cand = self.store.get_candidate(req.chosen_candidate_id)
             catalog = self.store.get_catalog_track(req.catalog_track_id) if req.catalog_track_id else None
         else:
-            picked = await self._identify(req, query)
-            if picked is None:
+            found = await self._identify(req, query)
+            if found is None:
                 return
-            cand, catalog = picked
+            cand, catalog = found
         catalog = await self._catalog_for(req, cand, catalog)
         await self._fetch_verify_file(req, cand, catalog)
 

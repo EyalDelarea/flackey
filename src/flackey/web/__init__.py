@@ -18,8 +18,9 @@ from ..config import Settings, platform_name
 from ..events import EventBus, Status
 from ..fingerprint import fpcalc_available
 from ..inbox import Inbox
-from ..models import Verdict
-from ..name_search import NameSearch
+from ..models import RequestKind, Verdict
+from ..name_search import NameSearch, _shown
+from ..picked import from_json
 from ..store import Store
 from ..telegram import TelegramLogin
 from ..worker import Worker, format_line
@@ -77,7 +78,21 @@ class Bundles:
                 "rejection": to_dict(self.store.get_rejection_for_request(rid)),
                 "held": to_dict(self.store.held_lossless(rid)),
                 "attempt": self.attempt(rid),
-                "reference": self.reference(rid)}
+                "reference": self.reference(rid),
+                "picked": self.picked(rid) if r.kind == RequestKind.TEXT else None}
+
+    def picked(self, rid: int) -> dict | None:
+        """The file a person picked by hand for this request, as the page shows it; None for any other."""
+        raw = self.store.picked_file(rid)
+        if raw is None:
+            return None
+        try:
+            f = from_json(raw)
+        except ValueError:
+            return None
+        f = dataclasses.replace(f, path=_shown(f.path))
+        return {"filename": f.name, "folder": f.folder.replace("\\", "/").rsplit("/", 1)[-1], "extension": f.extension,
+                "size": f.size, "length_s": f.length_s, "sample_rate": f.sample_rate, "bit_depth": f.bit_depth}
 
     def attempt(self, rid: int) -> dict | None:
         """The latest lossless attempt, its `outcome` being what the whole pass concluded
@@ -237,9 +252,9 @@ def create_app(store: Store, worker: Worker, inbox: Inbox, settings: Settings, u
     app.include_router(pick.router((lambda: picker) if picker is not None
                                    else find_picker or pick.native_picker))
     app.include_router(lossless.router(store, worker))
-    # On `app.state` for the code that will fetch a picked file: it turns a result's `ref` back into the file.
     app.state.name_search = NameSearch(store, lambda: getattr(worker, "providers", []))
-    app.include_router(search.router(app.state.name_search))
+    app.include_router(search.router(
+        app.state.name_search, store, lambda: bool(getattr(worker, "providers", []))))
     app.include_router(sharing_web.router(sharing))
     app.include_router(update.router(status, settings, quit_app=quit_app))
     app.include_router(telemetry_web.router())
