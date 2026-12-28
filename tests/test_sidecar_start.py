@@ -171,3 +171,11 @@ def test_the_window_waits_long_enough_for_a_slow_prelude():
 
     default = inspect.signature(desktop.wait_for_server).parameters["timeout_s"].default
     assert default >= app.WEB_SERVER_START_TIMEOUT_S + 60
+
+
+def test_the_log_tail_leaves_out_what_was_searched_for(tmp_path):
+    """slskd logs each search with its words at its normal level; the tail goes into our own log."""
+    log_path = tmp_path / "slskd.log"
+    log_path.write_text("starting\n[INF] Search for 'zanzibar quux' completed with 3 responses\n"
+                        "[ERR] Failed to execute search { query = zanzibar }: no\nFailed to bind\n")
+    assert slskd_process.log_tail(log_path) == "starting\nFailed to bind"

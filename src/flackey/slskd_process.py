@@ -23,6 +23,7 @@ import atexit
 import ctypes
 import logging
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -338,9 +339,14 @@ def rotate_log(path: Path, max_bytes: int = LOG_ROTATE_BYTES) -> None:
         pass
 
 
+# slskd logs every search with its words, at its normal level ("Search for '...' completed with 3 responses").
+_SEARCH_LINE = re.compile(r"search for '|execute search", re.IGNORECASE)
+
+
 def log_tail(path: Path, lines: int = _LOG_TAIL_LINES) -> str:
     """The last few lines of slskd's own log, for our log when it dies on start: slskd.log is where it
-    says why, and the owner never looks there."""
+    says why, and the owner never looks there. Lines that quote a search are left out: what somebody
+    searched for stays out of our log."""
     try:
         with path.open("rb") as f:
             f.seek(0, os.SEEK_END)
@@ -348,7 +354,8 @@ def log_tail(path: Path, lines: int = _LOG_TAIL_LINES) -> str:
             text = f.read().decode("utf-8", "replace")
     except OSError:
         return ""
-    return "\n".join(text.splitlines()[-lines:])
+    kept = [line for line in text.splitlines() if not _SEARCH_LINE.search(line)]
+    return "\n".join(kept[-lines:])
 
 
 class SlskdProcess:

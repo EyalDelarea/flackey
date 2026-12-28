@@ -36,6 +36,15 @@ class LosslessUnavailable(LosslessError):
         self.reason = reason
 
 
+class SearchRejected(LosslessError):
+    """The sidecar refused to start a search. `status` is its HTTP status: 429 is another search being
+    created, 409 a Soulseek connection that is not up."""
+
+    def __init__(self, status: int):
+        super().__init__(f"search rejected: http {status}", "no_pick")
+        self.status = status
+
+
 @dataclass
 class TransferProgress:
     state: str
@@ -71,6 +80,8 @@ class LosslessProvider(Protocol):
     async def health(self) -> dict: ...
 
     async def search(self, text: str, *, wait_s: float, on_raw: RawSink | None = None) -> list[LosslessFile]: ...
+
+    async def search_typed(self, text: str, *, wait_s: float) -> list[LosslessFile]: ...
 
     async def download(self, file: LosslessFile, *, first_byte_s: float, total_s: float, poll_s: float,
                        queue_wait_s: float | None = None, stall_s: float | None = None,
