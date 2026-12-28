@@ -3,10 +3,12 @@ from pathlib import Path
 import pytest
 
 from flackey.config import Settings
+from flackey.identify import UnsupportedLink
 from flackey.inbox import (
     NOT_A_LINK,
     SPOTIFY_FAIL,
     SPOTIFY_UNREACHABLE,
+    UNSUPPORTED,
     YT_FAIL,
     YT_PLAYLIST_GONE,
     YT_UNAVAILABLE,
@@ -72,9 +74,29 @@ async def test_plain_text_is_a_bad_link(inbox):
     ib, store = inbox
     with pytest.raises(BadLink, match=NOT_A_LINK):
         await ib.submit("Astral Projection - Into the Void")
-    with pytest.raises(BadLink, match=NOT_A_LINK):
-        await ib.submit("https://open.spotify.com/album/1")
     assert store.list_requests() == []
+
+
+@pytest.mark.parametrize("link,kind", [
+    ("https://soundcloud.com/artist/track", UnsupportedLink.SOUNDCLOUD_TRACK),
+    ("m.soundcloud.com/artist/sets/a-set", UnsupportedLink.SOUNDCLOUD_PLAYLIST),
+    ("https://on.soundcloud.com/AbC123", UnsupportedLink.SOUNDCLOUD),
+    ("youtube.com/watch?v=abc", UnsupportedLink.NO_SCHEME),
+    ("https://open.spotify.com/album/1", UnsupportedLink.OTHER),
+    ("artist.bandcamp.com", UnsupportedLink.OTHER),
+    ("https://[broken", UnsupportedLink.OTHER),
+])
+async def test_an_unsupported_link_says_what_to_paste_instead(inbox, link, kind):
+    ib, store = inbox
+    with pytest.raises(BadLink) as e:
+        await ib.submit(link)
+    assert str(e.value) == UNSUPPORTED[kind]
+    assert store.list_requests() == []
+
+
+def test_every_kind_of_unsupported_link_has_its_own_message():
+    assert set(UNSUPPORTED) == set(UnsupportedLink)
+    assert len(set(UNSUPPORTED.values())) == len(UnsupportedLink)
 
 
 async def test_track_link_queues_one_request(inbox):
