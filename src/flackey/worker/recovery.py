@@ -183,9 +183,7 @@ class RecoveryMixin:
             # slskd is started beside the worker and takes ten-odd seconds to sign in, so a request re-queued
             # at launch reaches it first. That is not one of the request's tries: wait for the sign-in
             # without spending one (0.8 QA bug 4). Bounded by the startup patience, after which it counts.
-            retry_after = (datetime.now(UTC) + timedelta(seconds=RETRY_BACKOFF_S[0])).isoformat(timespec="seconds")
-            self._set_state(req, RequestState.QUEUED, retry_after=retry_after,
-                            flag_reason="Soulseek is still signing in; trying again shortly")
+            self._wait_for_sign_in(req)
             return
         why = self._miss_reason(req.id, outcome)
         usage.failure_reason(req.id, usage.outcome_reason(
@@ -234,6 +232,11 @@ class RecoveryMixin:
         self._set_state(req, RequestState.ERROR, attempts=req.attempts + 1, error_message=reason)
         await self.notifier.send(f"Could not fetch: {req.raw_text}\n{reason}{self._held_line(req.id)}")
 
+
+    def _wait_for_sign_in(self, req: Request) -> None:
+        retry_after = (datetime.now(UTC) + timedelta(seconds=RETRY_BACKOFF_S[0])).isoformat(timespec="seconds")
+        self._set_state(req, RequestState.QUEUED, retry_after=retry_after,
+                        flag_reason="Soulseek is still signing in; trying again shortly")
 
     def _sidecar_starting(self) -> bool:
         """Within SIDECAR_PATIENCE_S of startup, when slskd not answering yet is expected."""

@@ -1,0 +1,131 @@
+"""A Soulseek file a person picked by hand from a name search: how it is kept in the database, the name they
+typed for it, and whether the library already has it.
+
+A picked file is an ordinary request with one extra column, `requests.picked_file`. That column is what keeps
+it off the automatic path: the worker fetches this file from this sharer, and never searches or chooses."""
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from pathlib import Path
+
+from .identify import parse_version
+from .library import present
+from .lossless import LOSSLESS_EXTENSIONS, LosslessFile
+from .models import Query, RequestKind, Track, norm
+from .store import Store
+from .version import same_owned_version, split_version
+
+MAX_CHARS = 200
+LENGTH_SLACK_S = 10            # as the search's "In your library" mark allows
+
+# What the file is, and nothing about how busy its sharer was: a second search reports the queue and the speed
+# anew, and the same file must still read as the same file.
+_TEXT = ("provider", "username", "path", "extension")
+_NUMBERS = ("length_s", "bitrate_kbps", "sample_rate", "bit_depth")
+
+
+def to_json(file: LosslessFile) -> str:
+    """ASCII, so half a character pair in a sharer's file name can be stored and read back exactly."""
+    return json.dumps({k: getattr(file, k) for k in (*_TEXT, "size", *_NUMBERS)}, sort_keys=True)
+
+
+def from_json(raw: str) -> LosslessFile:
+    """Raises ValueError for anything that is not a file `to_json` wrote."""
+    d = json.loads(raw)
+    d = d if isinstance(d, dict) else {}
+    text = {k: d.get(k) for k in _TEXT}
+    numbers = {k: d.get(k) for k in ("size", *_NUMBERS)}
+    if (not all(isinstance(v, str) and v for v in text.values())
+            or not all(v is None or type(v) is int for v in numbers.values())
+            or not numbers["size"] or numbers["size"] < 0 or text["extension"] not in LOSSLESS_EXTENSIONS):
+        raise ValueError("not a picked file")
+    return LosslessFile(**text, **numbers, has_free_slot=False, upload_speed_bps=0, queue_length=0)
+
+
+# -- the typed name ---------------------------------------------------------------------------------------
+
+_JOINERS = "\u200c\u200d"      # part of the spelling in Persian and Hindi
+_GENERIC = frozenset({"mix", "version", "edit", "cut", "original"})
+
+
+def _clean(text: str) -> str:
+    """One line of visible text: control characters, text-direction marks and broken halves of a character
+    would end up in a file name, where nobody can see them."""
+    text = " ".join(unicodedata.normalize("NFC", text).split())
+    return " ".join("".join(c for c in text if c in _JOINERS
+                            or unicodedata.category(c) not in ("Cc", "Cf", "Cs")).split())
+
+
+def _version(text: str) -> str | None:
+    if len(text) > 1 and text[0] + text[-1] in ("()", "[]") and not re.search(r"[()\[\]]", text[1:-1]):
+        text = text[1:-1].strip()
+    if not any(c.isalnum() for c in text):
+        return None
+    # The file name leaves out a version that says "original". "Original Extended Mix" is an extended mix, so
+    # the word goes and the version stays in the name.
+    shorter = " ".join(re.sub(r"\boriginal\b", " ", text, flags=re.IGNORECASE).split())
+    if shorter != text and set(re.findall(r"\w+", shorter.casefold())) - _GENERIC:
+        return shorter
+    return text
+
+
+def read_typed(artist: str, title: str, version: str) -> Query:
+    """The three fields as they are filed. A version left empty is read from the title. Raises ValueError
+    with "missing_name" or "too_long"."""
+    artist, title, version = _clean(artist), _clean(title), _clean(version)
+    if max(len(artist), len(title), len(version)) > MAX_CHARS:
+        raise ValueError("too_long")
+    if not version:
+        title, found = parse_version(title)
+        version = found or ""
+    if not (any(c.isalnum() for c in artist) and any(c.isalnum() for c in title)):
+        raise ValueError("missing_name")
+    asked = _version(version)
+    return Query(raw=f"{artist} - {title}" + (f" ({asked})" if asked else ""), artist=artist, title=title,
+                 version=asked)
+
+
+# -- the request ------------------------------------------------------------------------------------------
+
+def add_pick(store: Store, file: LosslessFile, typed: Query) -> tuple[int, bool]:
+    """The request that fetches `file`, and whether it is a new one. A double click, or picking a file that is
+    still under way or kept aside, answers with the request there already is. Never awaits between the look
+    and the insert, so two clicks cannot both add one."""
+    raw = to_json(file)
+    there = store.open_request_for_pick(raw)
+    if there is not None:
+        return there, False
+    typed.duration_s = file.length_s
+    return store.add_request(typed.raw, RequestKind.TEXT, query=typed, picked_file=raw), True
+
+
+# -- the duplicate check ----------------------------------------------------------------------------------
+
+def _same_name(a: str, b: str) -> bool:
+    """For two names `norm` already calls equal. It drops the letters of some alphabets, and there every such
+    name is equal to every other, so the names themselves are compared."""
+    if all(len(norm(s).replace(" ", "")) >= sum(c.isalnum() for c in s) for s in (a, b)):
+        return True
+    return unicodedata.normalize("NFC", a).casefold() == unicodedata.normalize("NFC", b).casefold()
+
+
+def _version_words(version: str | None) -> set[str]:
+    """The words that name a version. A remaster and its year are left to `same_owned_version`."""
+    text = re.sub(r"['’]|\b(?:digital(?:ly)?\s+)?remaster(?:ed)?\b|\b(?:19|20)\d{2}\b", "", (version or "").casefold())
+    return set(re.findall(r"\w+", text)) - _GENERIC
+
+
+def owned_copy(store: Store, typed: Query, length_s: float | None, library_root: Path | None) -> Track | None:
+    """The library's copy of what was typed: the same artist, title and version, at about the same length.
+    `same_owned_version` calls any two remixes the same version, so the version's words are compared too."""
+    asked = split_version(typed.version)
+    for t in store.find_tracks_by_title(typed.artist or "", typed.title or ""):
+        if (_same_name(typed.artist or "", t.artist) and _same_name(typed.title or "", t.title)
+                and same_owned_version(asked, split_version(t.mix_name))
+                and _version_words(typed.version) == _version_words(t.mix_name)
+                and (length_s is None or t.duration_s is None or abs(length_s - t.duration_s) <= LENGTH_SLACK_S)
+                and (found := present(store, t, library_root)) is not None):
+            return found
+    return None

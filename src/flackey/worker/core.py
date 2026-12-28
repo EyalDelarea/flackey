@@ -34,6 +34,7 @@ from .extended import ExtendedMixin
 from .filing import FilingMixin
 from .interpret import InterpretMixin
 from .lossless_attempt import LosslessMixin
+from .picked import PickedMixin
 from .pipeline import PipelineMixin
 from .policy import (
     BOT_PAUSED_MARK,
@@ -51,7 +52,7 @@ log = logging.getLogger(__name__)
 
 
 class Worker(PipelineMixin, RecoveryMixin, FilingMixin, LosslessMixin, AcousticMixin, InterpretMixin,
-             ExtendedMixin):
+             ExtendedMixin, PickedMixin):
     def __init__(self, store: Store, source: Source, notifier: Notifier,
                  settings: Settings,
                  artwork_fetch: Callable[[str], Awaitable[bytes | None]] = fetch_artwork,

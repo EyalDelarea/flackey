@@ -136,7 +136,7 @@ async def deezer_needles(deezer_id: int, http: httpx.AsyncClient, tmp_dir: Path,
     try:
         url = await _preview_url(deezer_id, http)
         if not url:
-            raise FingerprintError("deezer has no preview for this track")
+            raise NoPreview("deezer has no preview for this track")
         preview.write_bytes(await _download_preview(url, http))
         # No length bound: the preview is already 30 s, and asking ffmpeg to cut it would re-encode the
         # trim-0 needle that today's check reads straight off the file.
@@ -164,6 +164,10 @@ async def deezer_reference(deezer_id: int, http: httpx.AsyncClient, tmp_dir: Pat
     """The Deezer preview as the reference, for a request that has no audio of its own."""
     needles = await deezer_needles(deezer_id, http, tmp_dir)
     return AcousticReference("deezer", str(deezer_id), needles, needles[0], 0.0, EXCERPT_S)
+
+
+class NoPreview(FingerprintError):
+    """Deezer answered, and has no preview for the track: a fact about the record, not a failed lookup."""
 
 
 class DeezerSearchError(Exception):
@@ -220,6 +224,41 @@ async def find_deezer_record(cand: Candidate, http: httpx.AsyncClient) -> tuple[
     if not decision.auto or decision.chosen is None:
         return None, f"no deezer record is this recording: {decision.reason}"
     return decision.chosen.deezer_id, f"deezer:{decision.chosen.deezer_id} by search, {decision.reason}"
+
+
+@dataclass(frozen=True)
+class PreviewLookup:
+    """A preview to check a recording against, or why there is none. `unavailable` is the difference between
+    "Deezer has none" and "nobody could say now": only the first may be taken as an answer."""
+    reference: AcousticReference | None
+    reason: str
+    unavailable: bool = False
+
+
+async def preview_reference(cand: Candidate, http: httpx.AsyncClient, tmp_dir: Path, *,
+                            cpu: AbstractAsyncContextManager | None = None) -> PreviewLookup:
+    """The Deezer preview of the track `cand` describes, found by its artist, title, version and length. The
+    record must be one `decide` would have taken, as in `find_deezer_record`. Never raises for a lookup
+    that failed."""
+    want = candidate_query(cand)
+    try:
+        cands = await search_deezer(want.search_text(), http)
+    except DeezerSearchError as e:
+        return PreviewLookup(None, f"deezer search failed: {e}", unavailable=True)
+    if not cands:
+        return PreviewLookup(None, "Deezer has no preview of this track")
+    decision = decide(want, cands, None)
+    if not decision.auto or decision.chosen is None or decision.chosen.deezer_id is None:
+        return PreviewLookup(None, f"Deezer has no preview of this track: {decision.reason}")
+    deezer_id = decision.chosen.deezer_id
+    try:
+        needles = await deezer_needles(deezer_id, http, tmp_dir, cpu=cpu)
+    except NoPreview:
+        return PreviewLookup(None, "Deezer has no preview of this track")
+    except (FingerprintError, OSError, ValueError) as e:
+        return PreviewLookup(None, f"deezer:{deezer_id}: {e or type(e).__name__}", unavailable=True)
+    return PreviewLookup(AcousticReference("deezer", str(deezer_id), needles, needles[0], 0.0, EXCERPT_S),
+                         f"deezer:{deezer_id}, {decision.reason}")
 
 
 @dataclass(frozen=True)

@@ -137,6 +137,10 @@ class FilingMixin:
         req = self.store.get_request(request_id)
         if req.state != RequestState.REJECTED:
             raise ValueError(f"request {request_id} is {req.state.value}; only a rejected track can be kept anyway")
+        if self.store.picked_file(request_id) is not None:
+            # A picked file has its own rules: it may have no recording check to pass, and this would look its
+            # tags up as if it had.
+            raise ValueError("a file you picked yourself can't be kept this way")
         rejection = self.store.get_rejection_for_request(request_id)
         if rejection is None or not rejection.audio_path:
             raise ValueError("no copy of this track was kept, so there is nothing to keep; paste the link "
@@ -423,6 +427,10 @@ class FilingMixin:
         await asyncio.to_thread(write_tags, tmp, catalog, verdict, artwork, source=source)
         filing = self._filing_for(req, cand, catalog, verdict, fp, hit, version, source, source_fmt,
                                   sought=sought, extended=extended, renamed=renamed, ext=tmp.suffix.lstrip("."))
+        await self._file_or_wait(req, filing, tmp)
+
+    async def _file_or_wait(self, req: Request, filing: Filing, tmp: Path) -> None:
+        """File the tagged file now, or keep it until the library's drive is plugged in."""
         drive = await missing_drive_soon(self.settings.library_root)
         if drive is not None:
             self._wait_for_drive(req, tmp, filing, drive)
