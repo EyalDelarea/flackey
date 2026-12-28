@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -75,11 +76,54 @@ def is_original(version: str | None) -> bool:
     return bool(re.search(r"\boriginal\b", version or "", re.IGNORECASE))
 
 
+_JOINING_DOT = re.compile(r"(?<=\w)\.(?=\w)")
+# Letters and digits Japanese and Korean text writes in another width: "ＡＢＣ", "ｶﾞ"
+_OTHER_WIDTH = re.compile(r"[\uff10-\uff19\uff21-\uff3a\uff41-\uff5a\uff66-\uffdc]+")
+_BEYOND_LATIN = re.compile(r"[^\x00-\u02ff]+")
+
+
+def _is_foreign_letter(c: str) -> bool:
+    """A letter or digit of a script other than Latin. Accented and decorated Latin letters are not, nor the
+    apostrophe-like "ʼ", nor letter-shaped signs ("ℓ", "№"): `norm` has always read those as a space, and
+    must go on doing so or names already compared one way would compare another."""
+    if c < "\u0370" or "\u2100" <= c <= "\u214f":
+        return False
+    if c == "〇":                      # the zero of "二〇二四", a number sign to Unicode
+        return True
+    if unicodedata.category(c) not in ("Lu", "Ll", "Lt", "Lm", "Lo", "Nd"):
+        return False
+    name = unicodedata.name(c, "")
+    return "LATIN" not in name and not name.startswith("MODIFIER LETTER")
+
+
+def _keep_known(s: str) -> str:
+    """`s` with a space for every character `norm` does not keep. A combining mark stays with a letter of
+    another script: it is the vowel in "की" and "กี", and in Hebrew and Arabic it can make another word, where
+    calling two tracks one is the worse mistake."""
+    out: list[str] = []
+    foreign = False                   # the last character kept is another script's, or a mark on one
+    for c in s:
+        if c.isascii():
+            foreign = False
+            out.append(c if c.isalnum() else " ")
+            continue
+        foreign = _is_foreign_letter(c) or (foreign and unicodedata.category(c)[0] == "M")
+        out.append(c if foreign else " ")
+    return "".join(out)
+
+
 def norm(s: str | None) -> str:
     """One normaliser for matching and dedupe (spec §5.1): lowercase, dotted acronyms joined
-    ("L.S.D." -> "lsd"), remaining punctuation stripped, whitespace collapsed."""
-    s = re.sub(r"(?<=\w)\.(?=\w)", "", (s or "").lower())
-    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", s).split())
+    ("L.S.D." -> "lsd"), everything but a-z, 0-9 and the letters and digits of other scripts stripped,
+    whitespace collapsed. An accented Latin letter is stripped too ("Björk" -> "bj rk")."""
+    s = (s or "").lower()
+    if s.isascii():
+        return " ".join(re.sub(r"[^a-z0-9 ]+", " ", _JOINING_DOT.sub("", s)).split())
+    s = _OTHER_WIDTH.sub(lambda m: unicodedata.normalize("NFKC", m.group(0)), s)
+    # A Mac's file names keep "й" and "が" as a letter and a mark. Latin letters are left out of this: "e" and
+    # its mark, stored apart, have always read as "e".
+    s = _BEYOND_LATIN.sub(lambda m: unicodedata.normalize("NFC", m.group(0)), s)
+    return " ".join(_keep_known(_JOINING_DOT.sub("", s)).split())
 
 
 # The least a Beatport record's title may agree with the request (token_set_ratio) and still name the file.
