@@ -148,7 +148,7 @@ class Ranked:
     results: list[RankedFile] = field(default_factory=list)
     total: int = 0               # before the cut to MAX_RESULTS
     hidden_formats: int = 0      # MP3 and other formats Flackey does not take
-    hidden_unsuitable: int = 0   # lossless by name, refused by another hard rule (size, length, sample rate)
+    hidden_unsuitable: int = 0   # lossless by name, refused by another hard rule (size, length, sample rate) or broken path
 
 
 def _missing(words: list[str], text: str) -> int:
@@ -172,6 +172,15 @@ def _same_file(f: LosslessFile) -> tuple:
     return f.name.casefold(), f.size
 
 
+def _can_be_asked_for(f: LosslessFile) -> bool:
+    """A sharer finds a file by its exact path, and half a character pair cannot be sent."""
+    try:
+        (f.path + f.username).encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def rank_files(files: list[LosslessFile], typed: str) -> Ranked:
     """The files worth showing, best first. The hard rules of the automatic pick decide what is left out;
     the name never does. Copies with one name and size are one file: the best sharer's stands for them."""
@@ -180,6 +189,8 @@ def rank_files(files: list[LosslessFile], typed: str) -> Ranked:
     nothing, policy = Reference("", "", None, None), PickPolicy()
     for f in files:
         rule = next((name for name, check in HARD_RULES if check(f, nothing, policy)), None)
+        if rule is None and not _can_be_asked_for(f):
+            rule = "unreadable_path"
         if rule is None:
             kept.append(f)
         elif rule != "extension":

@@ -40,18 +40,19 @@ MISSED = {
     "first_byte_timeout": "The sharer hasn't started sending this file.",
     "transfer_timeout": "The sharer stopped sending part-way through.",
     "transfer_failed": "The sharer didn't send this file. They may be offline.",
-    "unavailable": "The sharer is offline, or Soulseek couldn't be reached.",
+    "unavailable": "Soulseek isn't connected right now.",
     "damaged": "The file arrived damaged or incomplete.",
     "convert_failed": "The file couldn't be converted.",
     "verify_unavailable": "The file couldn't be checked, because ffmpeg is missing.",
     "fingerprint_unavailable": "The recording couldn't be checked right now, so nothing was filed.",
 }
+SHARER = frozenset({"queued", "first_byte_timeout", "transfer_timeout", "transfer_failed"})
 
 
 @dataclass
 class Checked:
-    """A landed file and what the checks said about it. `fingerprint` is None when Deezer has no preview of the
-    track, with `no_preview` saying so."""
+    """A landed file and what the checks said about it. `fingerprint` is None when no matching preview
+    was found, with `no_preview` saying so."""
     path: Path
     duration_s: float
     verdict: Verdict
@@ -134,7 +135,9 @@ class PickedMixin:
             if e.why:
                 await self._end_picked(req, e.why, "quality_reject")
             else:
-                await self._missed(req, e.outcome)
+                # A transfer also ends when Soulseek itself goes away, and that is not the sharer's doing
+                down = e.outcome in SHARER and (await provider.health()).get("status") != "ok"
+                await self._missed(req, "unavailable" if down else e.outcome)
             return
         except Exception:
             self._close_attempt(rec, "transfer_failed")      # `process` words the error for the row
@@ -190,8 +193,8 @@ class PickedMixin:
         return True
 
     async def _picked_reference(self, req: Request, cand: Candidate) -> tuple[AcousticReference | None, str | None]:
-        """What to check the recording against: the reference; or None and why Deezer has no preview of this
-        track; or None and None when that could not be found out now. Kept once found, so a retry asks
+        """What to check the recording against: the reference; or None and that there is no preview to
+        check it with; or None and None when that could not be found out now. Kept once found, so a retry asks
         Deezer nothing."""
         stored = self.store.get_reference(req.id)
         if stored:
@@ -358,7 +361,8 @@ class PickedMixin:
         usage.failure_reason(req.id, usage.outcome_reason(outcome))
         why = MISSED.get(outcome, MISSED["transfer_failed"])
         last = req.attempts + 1 >= MAX_ATTEMPTS
-        await self._retry_or_fail(req, f"{why} {AGAIN}" if last else why,
+        then = "Try again once it's connected." if outcome == "unavailable" else AGAIN
+        await self._retry_or_fail(req, f"{why} {then}" if last else why,
                                   wait_s=SLOW_BACKOFF_S if outcome == "queued" else None)
 
     async def _end_picked(self, req: Request, why: str, code: str) -> None:

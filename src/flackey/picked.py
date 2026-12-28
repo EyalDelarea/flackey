@@ -13,7 +13,7 @@ from pathlib import Path
 from .identify import parse_version
 from .library import present
 from .lossless import LOSSLESS_EXTENSIONS, LosslessFile
-from .models import Query, RequestKind, Track, norm
+from .models import Query, RequestKind, Track, is_original, norm
 from .store import Store
 from .version import same_owned_version, split_version
 
@@ -58,6 +58,9 @@ def _clean(text: str) -> str:
                             or unicodedata.category(c) not in ("Cc", "Cf", "Cs")).split())
 
 
+_CUTS = _GENERIC | {"extended", "club", "radio", "dub", "instrumental", "vocal", "live", "vip", "remaster", "remastered"}
+
+
 def _version(text: str) -> str | None:
     if len(text) > 1 and text[0] + text[-1] in ("()", "[]") and not re.search(r"[()\[\]]", text[1:-1]):
         text = text[1:-1].strip()
@@ -66,7 +69,8 @@ def _version(text: str) -> str | None:
     # The file name leaves out a version that says "original". "Original Extended Mix" is an extended mix, so
     # the word goes and the version stays in the name.
     shorter = " ".join(re.sub(r"\boriginal\b", " ", text, flags=re.IGNORECASE).split())
-    if shorter != text and set(re.findall(r"\w+", shorter.casefold())) - _GENERIC:
+    words = set(re.findall(r"\w+", shorter.casefold()))
+    if shorter != text and words - _GENERIC and words <= _CUTS:
         return shorter
     return text
 
@@ -83,6 +87,10 @@ def read_typed(artist: str, title: str, version: str) -> Query:
     if not (any(c.isalnum() for c in artist) and any(c.isalnum() for c in title)):
         raise ValueError("missing_name")
     asked = _version(version)
+    if asked and is_original(asked) and set(re.findall(r"\w+", asked.casefold())) - _GENERIC:
+        # "Original Sin Remix" is a name, but every version that says "original" is left out of the file's name and
+        # read as the original track. As part of the title it stays whole.
+        title, asked = f"{title} ({asked})", None
     return Query(raw=f"{artist} - {title}" + (f" ({asked})" if asked else ""), artist=artist, title=title,
                  version=asked)
 
@@ -120,12 +128,16 @@ def _version_words(version: str | None) -> set[str]:
 def owned_copy(store: Store, typed: Query, length_s: float | None, library_root: Path | None) -> Track | None:
     """The library's copy of what was typed: the same artist, title and version, at about the same length.
     `same_owned_version` calls any two remixes the same version, so the version's words are compared too."""
-    asked = split_version(typed.version)
-    for t in store.find_tracks_by_title(typed.artist or "", typed.title or ""):
-        if (_same_name(typed.artist or "", t.artist) and _same_name(typed.title or "", t.title)
-                and same_owned_version(asked, split_version(t.mix_name))
-                and _version_words(typed.version) == _version_words(t.mix_name)
-                and (length_s is None or t.duration_s is None or abs(length_s - t.duration_s) <= LENGTH_SLACK_S)
-                and (found := present(store, t, library_root)) is not None):
-            return found
+    names = [(typed.title or "", typed.version)]
+    base, version = parse_version(names[0][0])
+    if version and is_original(version):
+        names.append((base, version))         # `read_typed` put it in the title; a link download has it as the version
+    for title, version in names:
+        for t in store.find_tracks_by_title(typed.artist or "", title):
+            if (_same_name(typed.artist or "", t.artist) and _same_name(title, t.title)
+                    and same_owned_version(split_version(version), split_version(t.mix_name))
+                    and _version_words(version) == _version_words(t.mix_name)
+                    and (length_s is None or t.duration_s is None or abs(length_s - t.duration_s) <= LENGTH_SLACK_S)
+                    and (found := present(store, t, library_root)) is not None):
+                return found
     return None

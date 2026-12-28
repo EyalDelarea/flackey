@@ -8,12 +8,13 @@ import httpx
 import pytest
 import respx
 
+from flackey import match as match_mod
 from flackey import reference as reference_mod
 from flackey.fingerprint import AcousticReference, FingerprintError
 from flackey.lossless import LosslessFile
 from flackey.models import RequestKind, RequestState
 from flackey.picked import add_pick, from_json, owned_copy, read_typed, to_json
-from flackey.reference import PreviewLookup, preview_reference
+from flackey.reference import NO_MATCHING_PREVIEW, PreviewLookup, preview_reference
 from flackey.store import Store
 from flackey.worker.records import query_candidate
 from tests.appclient import AppClient
@@ -24,7 +25,7 @@ from tests.test_worker_lossless import FakeDetector, _flac, lenv, lf, make  # no
 ARTIST, TITLE = "Hallucinogen", "LSD"
 REF = AcousticReference("deezer", "6025986", [[1, 2, 3]], [1, 2, 3], 0.0, 30.0)
 FOUND = PreviewLookup(REF, "deezer:6025986")
-NONE = PreviewLookup(None, "deezer has no previewable record for 'Hallucinogen LSD'")
+NONE = PreviewLookup(None, NO_MATCHING_PREVIEW)
 DOWN = PreviewLookup(None, "deezer search failed: ConnectError", unavailable=True)
 
 
@@ -87,6 +88,8 @@ def test_the_same_file_twice_is_one_request_until_that_one_is_over(tmp_path):
     (("A", "B", "(Dub Mix)"), ("A", "B", "Dub Mix")),
     (("A", "B", "Original Mix"), ("A", "B", "Original Mix")),
     (("A", "B", "Original Extended Mix"), ("A", "B", "Extended Mix")),     # "original" would hide the version
+    (("A", "B", "Original Sin Remix"), ("A", "B (Original Sin Remix)", None)),     # a name: kept whole
+    (("A", "B (Original Sin Remix)", ""), ("A", "B (Original Sin Remix)", None)),
     (("עומר אדם", "תל אביב", "רמיקס"), ("עומר אדם", "תל אביב", "רמיקס")),
     (("A\x00\u202eB", "C\ud800", ""), ("AB", "C", None)),
 ])
@@ -119,6 +122,10 @@ def own(store, tmp_path, artist=ARTIST, title=TITLE, mix="Original Mix", duratio
     ({}, (ARTIST, "LSD", ""), 60, False),
     ({"mix": "Extended Mix"}, (ARTIST, "LSD", "Extended"), 3, True),
     ({"mix": "Ace Remix"}, (ARTIST, "LSD", "Axe Remix"), 3, False),
+    ({}, (ARTIST, "LSD", "Original Sin Remix"), 3, False),
+    ({"mix": "Original Sin Remix"}, (ARTIST, "LSD", ""), 3, False),
+    ({"mix": "Original Sin Remix"}, (ARTIST, "LSD", "Original Sin Remix"), 3, True),              # from a link
+    ({"title": "LSD (Original Sin Remix)", "mix": ""}, (ARTIST, "LSD", "Original Sin Remix"), 3, True),
     ({"artist": "עומר אדם", "title": "שיר"}, ("אייל גולן", "אחר", ""), 3, False),
     ({"artist": "עומר אדם", "title": "שיר"}, ("עומר אדם", "שיר", ""), 3, True),
     ({"artist": "עומר אדם", "title": "שיר"}, ("עומר אדם", "שיר", "רמיקס"), 3, False),
@@ -158,9 +165,9 @@ def test_an_ordinary_request_has_no_picked_file(tmp_path):
 
 
 def test_a_name_no_page_could_show_does_not_break_the_queue(tmp_path):
-    client, _, body = searched(tmp_path, lf(path="x\\bad \ud800 na\u202eme.flac"))
+    client, _, body = searched(tmp_path, lf(path="x\\bad na\u202eme.flac"))
     client.post("/api/search/pick", json=body)
-    assert client.get("/api/queue").json()[0]["picked"]["filename"] == "bad ? name.flac"
+    assert client.get("/api/queue").json()[0]["picked"]["filename"] == "bad name.flac"
 
 
 @pytest.mark.parametrize("change,code,status", [
@@ -187,8 +194,11 @@ HIT = {"id": 6025986, "title": "LSD", "title_version": "", "duration": 406, "art
        "album": {"title": "Twisted"}, "preview": "https://cdn.test/p.mp3"}
 
 
-async def look(tmp_path, *, version="", length=406):
-    q = replace(read_typed(ARTIST, TITLE, version), duration_s=length)
+WHOLE = list(range(221))          # as many frames as a 30 s preview gives
+
+
+async def look(tmp_path, *, artist=ARTIST, title=TITLE, version="", length=406):
+    q = replace(read_typed(artist, title, version), duration_s=length)
     async with httpx.AsyncClient() as http:
         return await preview_reference(query_candidate(q, 1), http, tmp_path)
 
@@ -202,7 +212,7 @@ def deezer(search=None, track=None, preview=None):
 
 @respx.mock
 async def test_a_preview_of_the_same_track_version_and_length_is_the_reference(tmp_path, monkeypatch):
-    monkeypatch.setattr(reference_mod, "fingerprint", lambda *a: [1, 2, 3])
+    monkeypatch.setattr(reference_mod, "fingerprint", lambda *a: WHOLE)
     deezer()
     found = await look(tmp_path)
     assert found.reference.label == "deezer:6025986" and not found.unavailable
@@ -214,10 +224,113 @@ async def test_a_preview_of_the_same_track_version_and_length_is_the_reference(t
     ({"track": httpx.Response(200, json={**HIT, "preview": ""})}, {}),
     ({}, {"version": "Extended Mix"}), ({}, {"length": 200})])
 async def test_no_preview_for_this_track_is_an_answer(tmp_path, monkeypatch, how, ask):
-    monkeypatch.setattr(reference_mod, "fingerprint", lambda *a: [1, 2, 3])
+    monkeypatch.setattr(reference_mod, "fingerprint", lambda *a: WHOLE)
     deezer(**how)
     found = await look(tmp_path, **ask)
-    assert found.reference is None and not found.unavailable and found.reason
+    assert (found.reference, found.unavailable, found.reason) == (None, False, NO_MATCHING_PREVIEW)
+
+
+def record(artist, title, version="", length=300, others=(), id=1):
+    """A record as Deezer's search has it, and as its own page has it."""
+    hit = {"id": id, "title": f"{title} {version}".strip(), "title_short": title, "title_version": version,
+           "duration": length, "artist": {"name": artist}, "preview": f"https://cdn.test/{id}.mp3"}
+    return hit, {**hit, "contributors": [{"name": n} for n in (artist, *others)]}
+
+
+async def look_among(tmp_path, monkeypatch, records, frames=lambda *a: WHOLE, **asked):
+    monkeypatch.setattr(reference_mod, "fingerprint", frames)
+    respx.get("https://api.deezer.com/search").mock(
+        return_value=httpx.Response(200, json={"data": [hit for hit, _ in records]}))
+    for hit, page in records:
+        respx.get(f"https://api.deezer.com/track/{hit['id']}").mock(return_value=httpx.Response(200, json=page))
+        respx.get(hit["preview"]).mock(return_value=httpx.Response(200, content=b"ID3" + b"\0" * 64))
+    found = await look(tmp_path, **asked)
+    assert not found.unavailable
+    return found.reference and int(found.reference.ref)
+
+
+@respx.mock
+@pytest.mark.parametrize("asked,theirs", [
+    (("Artbat", "Horizon", "Extended Mix", 300), ("Zac Waters", "Horizon", "(Extended Mix)", 300)),    # both seen live
+    (("Eric Prydz", "Opus", "", 200), ("Eric Prydz", "NOPUS", "", 200)),
+    (("Artbat", "Horizon", "", 123), ("ARTBEAT", "Horizon", "", 123)),
+    (("A", "Song", "Ace Remix", 300), ("A", "Song", "(Axe Remix)", 300)),
+    (("A", "Song", "Ace Remix", 300), ("A", "Song", "(Ace Dub)", 300)),
+    (("A", "Song", "Club Mix", 300), ("A", "Song", "(Dub Mix)", 300)),
+    (("A", "Song", "Extended Mix", 300), ("A", "Song", "(Ace Extended Mix)", 300)),
+    (("A", "Song", "", 300), ("A", "Song", "(Radio Edit)", 300)),
+    (("A", "Song", "", 300), ("A", "Song", "(Remastered 2011)", 300)),
+    (("A", "Song", "", 300), ("A", "Song (Original Sin Remix)", "", 300)),
+    (("A", "Song", "Original Sin Remix", 300), ("A", "Song", "", 300)),
+    (("A", "Song", "", 300), ("A", "Song 2", "", 300)),
+    (("A", "Song", "", 200), ("A", "Song", "", 300)),
+    (("Simon", "Song", "", 300), ("Simon & Garfunkel", "Song", "", 300)),
+    (("Above & Beyond", "Song", "", 300), ("Beyond", "Song", "", 300)),
+    (("עומר אדם", "תל אביב", "", 300), ("אייל גולן", "תל אביב", "", 300)),
+    (("עומר אדם", "תל אביב", "", 300), ("עומר אדם", "אחר", "", 300)),
+    (("עומר אדם", "תל אביב", "", 300), ("עומר אדם", "תל אביב (רמיקס)", "", 300)),
+    (("עומר אדם", "תל אביב", "רמיקס", 300), ("עומר אדם", "תל אביב", "", 300)),
+    (("עומר אדם", "תל אביב", "", 300), ("Omer Adam", "תל אביב", "", 300)),          # nobody can say they are one
+])
+async def test_a_record_with_another_artist_title_or_version_is_never_the_reference(tmp_path, monkeypatch, asked,
+                                                                                     theirs):
+    artist, title, version, length = asked
+    assert await look_among(tmp_path, monkeypatch, [record(*theirs)], artist=artist, title=title, version=version,
+                            length=length) is None
+
+
+@respx.mock
+@pytest.mark.parametrize("asked,theirs,others", [
+    (("Hallucinogen", "LSD", ""), ("Hallucinogen", "L.S.D."), ()),
+    (("Bjork", "Joga", ""), ("Björk", "Jóga"), ()),
+    (("Above and Beyond", "Sun and Moon", "Original Mix"), ("Above & Beyond", "Sun & Moon"), ()),
+    (("Elderbrook & CamelPhat", "Cola", ""), ("CamelPhat", "Cola"), ("Elderbrook",)),
+    (("CamelPhat", "Cola", ""), ("CamelPhat", "Cola"), ("Elderbrook",)),
+    (("CamelPhat feat. Elderbrook", "Cola", "Club"), ("CamelPhat", "Cola", "(Club Mix)"), ("Elderbrook",)),
+    (("A", "Song (feat. B)", ""), ("A", "Song"), ("B",)),
+    (("A", "Song", "Ace Remix"), ("A", "Song", "(Ace Remix) [feat. B]"), ()),
+    (("A", "Don't Stop", "Extended"), ("A", "Don’t Stop", "(Extended Version)"), ()),
+    (("A", "Song", "2011 Remaster"), ("A", "Song", "(Remastered 2011)"), ()),
+    (("A", "Song", "Original Sin Remix"), ("A", "Song", "(Original Sin Remix)"), ()),
+    (("עומר אדם", "תל אביב", ""), ("עומר אדם", "תל אביב"), ()),
+    (("עומר אדם", "תל אביב", "רמיקס"), ("עומר אדם", "תל אביב (רמיקס)"), ()),
+    (("Кино", "Группа крови", ""), ("КИНО", "Группа Крови"), ()),
+])
+async def test_the_same_track_spelled_differently_is_the_reference(tmp_path, monkeypatch, asked, theirs, others):
+    artist, title, version = asked
+    assert await look_among(tmp_path, monkeypatch, [record("Someone", title, id=2), record(*theirs, others=others)],
+                            artist=artist, title=title, version=version, length=300) == 1
+
+
+def test_names_with_no_letters_are_never_the_same():
+    assert not match_mod.same_title("!!!", None, "???", None) and not match_mod.same_credit("!!!", "???", [])
+
+
+@respx.mock
+async def test_an_artist_the_record_does_not_credit_is_a_doubt(tmp_path, monkeypatch):
+    assert await look_among(tmp_path, monkeypatch, [record("CamelPhat", "Cola")], artist="CamelPhat & Elderbrook",
+                            title="Cola", length=300) is None
+
+
+@respx.mock
+@pytest.mark.parametrize("audio_s,unavailable", [(10, False), (30, True)])
+async def test_a_short_preview_is_never_a_reference(tmp_path, monkeypatch, audio_s, unavailable):
+    """Too few frames match unrelated tracks. When that is all Deezer has, there is no usable preview; when the
+    file is longer than what could be read of it, another try may do better."""
+    monkeypatch.setattr(reference_mod, "fingerprint", lambda *a: WHOLE[:reference_mod.MIN_PREVIEW_FRAMES - 1])
+    monkeypatch.setattr(reference_mod, "_length_s", lambda p: audio_s)
+    deezer()
+    found = await look(tmp_path)
+    assert found.reference is None and found.unavailable is unavailable
+
+
+@respx.mock
+async def test_another_copy_of_the_record_is_used_when_the_first_has_a_short_preview(tmp_path, monkeypatch):
+    lengths = iter([WHOLE[:59]] * 4 + [WHOLE] * 4)
+    monkeypatch.setattr(reference_mod, "_length_s", lambda p: 10)
+    both = [record("A", "Song", id=1), record("A", "Song", id=2)]
+    assert await look_among(tmp_path, monkeypatch, both, lambda *_: next(lengths), artist="A", title="Song",
+                            length=300) == 2
 
 
 @respx.mock
@@ -226,7 +339,7 @@ async def test_no_preview_for_this_track_is_an_answer(tmp_path, monkeypatch, how
     {"track": httpx.Response(200, json={"error": {"message": "Quota"}})}, {"preview": httpx.Response(403)},
     {"preview": httpx.Response(200, content=b"<html>")}])
 async def test_an_answer_that_did_not_come_is_not_the_same_as_no_preview(tmp_path, monkeypatch, how):
-    monkeypatch.setattr(reference_mod, "fingerprint", lambda *a: [1, 2, 3])
+    monkeypatch.setattr(reference_mod, "fingerprint", lambda *a: WHOLE)
     deezer(**how)
     found = await look(tmp_path)
     assert found.reference is None and found.unavailable

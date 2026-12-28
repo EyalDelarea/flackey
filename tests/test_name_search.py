@@ -340,12 +340,13 @@ async def test_a_search_nobody_waits_for_any_more_is_stopped(store):
     assert p.cancelled == 2
 
 
-async def test_a_broken_character_in_a_name_does_not_lose_the_answer(store):
-    broken = f("x\\Hallucinogen - LSD \ud800.flac")
-    s = NameSearch(store, lambda: [FakeProvider([broken])])
+async def test_a_file_with_a_broken_character_in_its_path_is_left_out(store):
+    """It can only be asked for by its exact path, and half a character cannot be sent."""
+    whole = f("x\\Hallucinogen - LSD.flac")
+    s = NameSearch(store, lambda: [FakeProvider([f("x\ud800\\Hallucinogen - LSD 2.flac"), whole])])
     out = await s.search("hallucinogen lsd")
-    assert out.results[0]["filename"] == "Hallucinogen - LSD ?.flac"
-    assert s.file_for(out.results[0]["ref"]) is broken
+    assert [s.file_for(r["ref"]) for r in out.results] == [whole]
+    assert (out.status, out.total, out.hidden_unsuitable) == ("ok", 1, 1)
 
 
 # -- the endpoint -----------------------------------------------------------------------------------------
