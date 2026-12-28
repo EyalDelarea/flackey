@@ -293,11 +293,7 @@ class PickedMixin:
             rec.event("fingerprint", status="not_checked", reason=no_preview)
         else:
             self._publish_phase(req.id, "fingerprinting")
-            fp = await self._fingerprint(tmp, reference)
-            unsure = fp.status == "matched" and (fp.score or 0) < MATCH_MIN
-            if unsure:
-                fp = replace(fp, status="skipped", reason=f"the comparison with the preview was not clear enough "
-                             f"(score {fp.score or 0:.2f}, a match is {MATCH_MIN:.2f})")
+            fp, unsure = await self._compare_picked(tmp, reference)
             rec.raw("fingerprint", {"preview": fp.preview, "track": fp.track})
             self.store.update_attempt(rec.id, fingerprint=fp.to_dict())
             rec.event("fingerprint", status=fp.status, score=fp.score, offset_s=fp.offset_s, reason=fp.reason)
@@ -307,6 +303,15 @@ class PickedMixin:
                 # There is a preview and it could not be compared: not an answer, and never "no preview"
                 raise NotBrought("fingerprint_unavailable")
         return Checked(tmp, probed.duration_s, verdict, fp, no_preview)
+
+    async def _compare_picked(self, path: Path, reference: AcousticReference) -> tuple[FingerprintResult, bool]:
+        """The recording check at the mark for picked files, the only way this path may ask for it. True: the score
+        is one unrelated tracks can reach too, so the result, "skipped", answers nothing."""
+        fp = await self._fingerprint(path, reference)
+        if fp.status != "matched" or (fp.score or 0) >= MATCH_MIN:
+            return fp, False
+        return replace(fp, status="skipped", reason="the comparison with the preview was not clear enough "
+                       f"(score {fp.score or 0:.2f}, a match is {MATCH_MIN:.2f})"), True
 
     async def _convert_picked(self, checked: Checked) -> tuple[Path, Verdict]:
         """The file in the format the library is kept in. Always a rebuilt copy, so the sharer's own tags and

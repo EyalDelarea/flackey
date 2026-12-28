@@ -107,6 +107,35 @@ async def test_the_files_own_comment_never_says_verified(env, how, unclear, said
 
 
 @requires_ffmpeg
+@pytest.mark.parametrize("score,recording", [(0.80, "mismatch"), (0.89, "mismatch"), (0.90, "matched")])
+async def test_keeping_a_different_recording_makes_it_a_match_only_at_the_full_mark(env, score, recording):
+    matched = replace(env.fp.result, score=score)
+    r, held = await hold(env, WRONG)
+    await listen(env, r, held)
+    env.fp.result = matched
+    done = await env.worker.accept_rejection(r.id)
+    ev, tags = env.evidence(done), read_tags(env.store.get_track(done.track_id).path)
+    assert ev["picked"] == {"recording": recording, "kept_by": "owner"}
+    assert ev["recording_match"]["status"] == ("matched" if recording == "matched" else "failed")
+    assert bool(env.lookup.asked) == bool(env.covers) == bool(tags["label"]) == (recording == "matched")
+    assert ("looked like a different recording" in tags["comment"]) == (recording == "mismatch")
+
+
+@requires_ffmpeg
+async def test_a_match_that_is_no_longer_sure_is_a_new_warning(env):
+    r, held = await hold(env, FAKE)
+    await listen(env, r, held)
+    env.fp.result = replace(env.fp.result, score=0.80)
+    with pytest.raises(ValueError, match="new warning"):
+        await env.worker.accept_rejection(r.id)
+    now = page(env, r)["held"]
+    assert (now["warnings"], now["listened"]) == (["quality", "recording_not_checked"], False)
+    await listen(env, r, held)
+    done = await env.worker.accept_rejection(r.id)
+    assert env.evidence(done)["picked"]["recording"] == "not_checked" and env.lookup.asked == []
+
+
+@requires_ffmpeg
 async def test_an_unchecked_file_of_unclear_quality_says_both(env):
     env.preview = NONE
     env.detector.unverify(env.good)
