@@ -1,13 +1,20 @@
 """Whose turn it is to search Soulseek: one at a time, a person's typed search before waiting background ones."""
 import asyncio
 import json
+from uuid import UUID
 
 import httpx
 import pytest
 import respx
 
 from flackey.source.lossless import LosslessUnavailable, SearchRejected
-from flackey.source.slskd import MAX_TYPED_IN_A_ROW, SearchLane
+from flackey.source.slskd import (
+    MAX_TYPED_IN_A_ROW,
+    TYPED_RUN,
+    TYPED_TAG,
+    SearchLane,
+    typed_search_id,
+)
 from tests.test_slskd import BASE, provider, response  # noqa: F401 -- `provider` is a fixture
 
 
@@ -210,3 +217,65 @@ async def test_a_refused_typed_search_says_how(provider):  # noqa: F811
     with pytest.raises(LosslessUnavailable):
         await p.search_typed("a b", wait_s=15)
     await drained(p)
+
+
+async def cancelled_search(p, r) -> None:
+    """A typed search cancelled while slskd runs it."""
+    polling, get = asyncio.Event(), r["get"].side_effect
+
+    async def hang(_):
+        polling.set()
+        await asyncio.sleep(60)
+
+    r["get"].mock(side_effect=hang)
+    task = asyncio.create_task(p.search_typed("a b", wait_s=15))
+    await polling.wait()
+    r["get"].mock(side_effect=get)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+@respx.mock
+async def test_an_error_while_stopping_never_skips_the_delete_and_the_delete_is_tried_twice(provider):  # noqa: F811
+    p, _, _ = provider
+    r = mock_search([DONE])
+    r["stop"].mock(return_value=httpx.Response(500))
+    r["delete"].mock(side_effect=[httpx.Response(500), httpx.Response(204)])
+    await cancelled_search(p, r)
+    await drained(p)
+    assert r["stop"].call_count == 2 and r["delete"].call_count == 2
+
+
+@respx.mock
+async def test_quitting_waits_for_the_cleanup_but_not_for_long(provider):  # noqa: F811
+    p, _, _ = provider
+    r = mock_search([DONE])
+    await cancelled_search(p, r)
+    await p.finish_searches(5)
+    assert r["delete"].called and not p._discards
+
+    async def never(_):
+        await asyncio.sleep(60)
+
+    r["stop"].mock(side_effect=never)
+    await cancelled_search(p, r)
+    async with asyncio.timeout(2):
+        await p.finish_searches(0.05)
+    assert not p._discards
+    async with asyncio.timeout(0.5):
+        await p.finish_searches(5)                    # nothing to wait for
+
+
+@respx.mock
+async def test_only_an_earlier_runs_typed_searches_are_removed_at_start(provider):  # noqa: F811
+    p, _, _ = provider
+    old = str(UUID(TYPED_TAG + "0" * len(TYPED_RUN) + "a" * 12))
+    others = ["eca1dc3d-5356-4fcf-9714-a17530d25655", typed_search_id()]
+    respx.get(f"{BASE}/searches").mock(return_value=httpx.Response(200, json=[{"id": i} for i in [old, *others]]))
+    r = mock_search([DONE])
+    assert await p.remove_old_typed_searches() == 1
+    await drained(p)
+    assert [c.request.url.path.rsplit("/", 1)[-1] for c in r["delete"].calls] == [old]
+    respx.get(f"{BASE}/searches").mock(side_effect=httpx.ConnectError("x"))
+    with pytest.raises(LosslessUnavailable):
+        await p.remove_old_typed_searches()

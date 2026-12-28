@@ -41,8 +41,10 @@ class FakeProc:
         self.returncode = -9
 
 
-def _spawning(monkeypatch, proc: FakeProc, answers=None):
+def _spawning(monkeypatch, proc: FakeProc, answers=None, says: bytes = b""):
     async def spawn(*args, **kwargs):
+        if says:
+            kwargs["stdout"].write(says)
         return proc
 
     seq = iter(answers or [])
@@ -74,8 +76,10 @@ def _link(tmp_path, *, factory):
 
 async def test_a_slskd_that_quits_on_start_is_reported_at_once_not_after_three_minutes(tmp_path, monkeypatch, caplog):
     proc = FakeProc(returncode=1)  # exited before the first health check: the port was taken
-    _spawning(monkeypatch, proc)
-    (tmp_path / "slskd.log").write_text("starting\nFailed to bind to address http://0.0.0.0:5030: address already in use\n")
+    _spawning(monkeypatch, proc,
+              says=b"starting\nFailed to bind to address http://0.0.0.0:5030: address already in use\n")
+    # an earlier run's lines, in a wording no filter knows
+    (tmp_path / "slskd.log").write_text("looked everywhere for zanzibar quux\n")
     clock = Clock()
     sidecar = SlskdProcess(tmp_path, "http://127.0.0.1:5030", "key", clock=clock, sleep=clock.sleep)
 
@@ -85,6 +89,7 @@ async def test_a_slskd_that_quits_on_start_is_reported_at_once_not_after_three_m
     assert clock.t < 5  # not the whole SLSKD_START_TIMEOUT_S
     assert "exit code 1" in str(raised.value) and "port" in str(raised.value)
     assert "address already in use" in caplog.text  # slskd's own reason, copied into our log
+    assert "zanzibar" not in caplog.text
 
 
 async def test_a_slow_slskd_is_still_a_timeout(tmp_path, monkeypatch):
@@ -177,5 +182,6 @@ def test_the_log_tail_leaves_out_what_was_searched_for(tmp_path):
     """slskd logs each search with its words at its normal level; the tail goes into our own log."""
     log_path = tmp_path / "slskd.log"
     log_path.write_text("starting\n[INF] Search for 'zanzibar quux' completed with 3 responses\n"
-                        "[ERR] Failed to execute search { query = zanzibar }: no\nFailed to bind\n")
+                        "[ERR] Failed to execute search { query = zanzibar }: no\n"
+                        "Soulseek.SoulseekClientException: Failed to search for zanzibar quux (123): no\nFailed to bind\n")
     assert slskd_process.log_tail(log_path) == "starting\nFailed to bind"
