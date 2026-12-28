@@ -32,6 +32,7 @@ from . import usage
 from .acoustic import AcousticMixin
 from .extended import ExtendedMixin
 from .filing import FilingMixin
+from .held_pick import HeldPickMixin
 from .interpret import InterpretMixin
 from .lossless_attempt import LosslessMixin
 from .picked import PickedMixin
@@ -52,7 +53,7 @@ log = logging.getLogger(__name__)
 
 
 class Worker(PipelineMixin, RecoveryMixin, FilingMixin, LosslessMixin, AcousticMixin, InterpretMixin,
-             ExtendedMixin, PickedMixin):
+             ExtendedMixin, PickedMixin, HeldPickMixin):
     def __init__(self, store: Store, source: Source, notifier: Notifier,
                  settings: Settings,
                  artwork_fetch: Callable[[str], Awaitable[bytes | None]] = fetch_artwork,

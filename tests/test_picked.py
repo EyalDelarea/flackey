@@ -156,7 +156,7 @@ def test_picking_a_result_queues_that_very_file_once(tmp_path):
     row = client.get(f"/api/requests/{rid}").json()
     assert row["request"]["raw_text"] == "Hallucinogen - LSD (Extended Mix)"
     assert row["picked"] == {"filename": lf().name, "folder": "Void", "extension": "flac", "size": 320_000,
-                             "length_s": 3, "sample_rate": 44100, "bit_depth": 16}
+                             "length_s": 3, "sample_rate": 44100, "bit_depth": 16, "held": None, "discarded": False}
 
 
 def test_an_ordinary_request_has_no_picked_file(tmp_path):

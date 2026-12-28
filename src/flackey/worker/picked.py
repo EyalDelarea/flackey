@@ -17,7 +17,7 @@ from ..fingerprint import AcousticReference, FingerprintResult
 from ..library import clear_request_tmp, final_path
 from ..lossless import LosslessFile
 from ..models import Candidate, Query, Request, RequestState, Verdict
-from ..picked import from_json, owned_copy
+from ..picked import from_json, held_pick, owned_copy
 from ..reference import preview_reference
 from ..source import LosslessProvider
 from ..tag import write_tags
@@ -61,7 +61,11 @@ class Checked:
 
     @property
     def doubtful(self) -> bool:
-        return not self.verdict.passed or (self.fingerprint is not None and self.fingerprint.status == "failed")
+        return not self.verdict.passed or self.mismatch
+
+    @property
+    def mismatch(self) -> bool:
+        return self.fingerprint is not None and self.fingerprint.status == "failed"
 
 
 class NotBrought(Exception):
@@ -83,6 +87,10 @@ class PickedMixin:
             except ValueError:
                 await self._end_picked(req, f"This file can't be read back from the queue. {ANOTHER}",
                                        "internal_error")
+                return
+            if held_pick(self.store, req.id) is not None:
+                # The app closed while this file was being held or filed. It is here already: back to the person
+                self.store.update_request(req.id, state=RequestState.REJECTED)
                 return
             await self._fetch_picked(req, file)
         finally:
@@ -149,7 +157,8 @@ class PickedMixin:
         self._close_attempt(rec, "filed")
         # Again, with the length the file really has: another copy may have been filed in the meantime
         if not await self._picked_is_owned(req, typed, cand, checked.duration_s):
-            await self._file_picked(req, file, cand, checked, rec)
+            await self._file_picked(req, cand, checked, {
+                "provider": rec.provider, "source_fmt": file.extension, "attempt_id": rec.id})
 
     def _close_attempt(self, rec: AttemptRecorder, outcome: str) -> None:
         """Before the request's own state changes, which is what the page and the usage stats read it with."""
@@ -178,19 +187,23 @@ class PickedMixin:
     # -- before the download ------------------------------------------------------------------------------
 
     async def _picked_is_owned(self, req: Request, typed: Query, cand: Candidate, length_s: float | None) -> bool:
-        """Settle the request as a duplicate when the library has this track, or has any file at the very
-        place this one would go."""
+        """Settle the request as a duplicate when the library has this track."""
+        there = self._picked_in_library(typed, cand, length_s)
+        if there is not None:
+            await self._mark_duplicate(req, *there)
+        return there is not None
+
+    def _picked_in_library(self, typed: Query, cand: Candidate, length_s: float | None) -> tuple[int | None, Path] | None:
+        """The library's copy of this track, or whatever file is at the very place this one would go."""
         s = self.settings
         dup = owned_copy(self.store, typed, length_s, s.library_root)
         if dup is not None:
-            await self._mark_duplicate(req, dup.id, dup.path)
-            return True
+            return dup.id, dup.path
         dest = final_path(s.library_root, _fallback_catalog(cand), s.lossless_filing_format, layout=s.library_layout)
         if not dest.exists():
-            return False
+            return None
         there = self.store.find_track_by_path(dest)       # None if the file was put there by hand
-        await self._mark_duplicate(req, there.id if there else None, dest)
-        return True
+        return there.id if there else None, dest
 
     async def _picked_reference(self, req: Request, cand: Candidate) -> tuple[AcousticReference | None, str | None]:
         """What to check the recording against: the reference; or None and that there is no preview to
@@ -282,16 +295,19 @@ class PickedMixin:
 
     # -- filing -------------------------------------------------------------------------------------------
 
-    async def _file_picked(self, req: Request, file: LosslessFile, cand: Candidate, checked: Checked,
-                           rec: AttemptRecorder) -> None:
+    async def _file_picked(self, req: Request, cand: Candidate, checked: Checked, source: dict,
+                           *, kept: bool = False) -> None:
         """Tag the file with the typed name and put it in the library. Only a recording that matched gets the
-        album, label, year, genre and cover: without that check they could be another track's."""
+        album, label, year, genre and cover: without that check they could be another track's. `source` is the
+        track's `source` evidence. `kept`: a check doubted the file and the person kept it, which the track
+        then says."""
         self._set_state(req, RequestState.FILING)
         fp, verdict = checked.fingerprint, checked.verdict
+        matched, provider = fp is not None and fp.status == "matched", source["provider"]
         seconds = round(checked.duration_s)
         cand = replace(cand, duration_s=seconds)
         catalog, artwork = _fallback_catalog(cand), None
-        if fp is not None:
+        if matched:
             stored = self.store.get_reference(req.id) or {}
             ref = str(stored.get("ref") or "")
             catalog = await self._tags_for(req, replace(cand, deezer_id=int(ref) if ref.isdecimal() else None),
@@ -300,28 +316,35 @@ class PickedMixin:
         else:
             self.store.upsert_catalog_track(catalog)
             self.store.update_request(req.id, catalog_track_id=catalog.id)
-        await asyncio.to_thread(write_tags, checked.path, catalog, verdict, artwork, source=rec.provider)
+        await asyncio.to_thread(write_tags, checked.path, catalog, verdict, artwork, source=provider)
         track = {
             "fmt": verdict.fmt, "bitrate_kbps": verdict.bitrate_kbps, "cutoff_hz": verdict.cutoff_hz,
             "artist": catalog.artist, "title": catalog.title, "mix_name": catalog.mix_name, "duration_s": seconds,
             "isrc": catalog.isrc, "catalog_track_id": catalog.id,
             "spectrogram_path": str(verdict.spectrogram_path) if verdict.spectrogram_path else None,
-            "source": rec.provider, "source_fmt": file.extension, "bit_depth": verdict.bit_depth,
+            "source": provider, "source_fmt": source["source_fmt"], "bit_depth": verdict.bit_depth,
             "sample_rate": verdict.sample_rate, "tag_date": catalog.tag_date}
-        evidence: list[tuple[str, dict]] = [("source", {
-            "provider": rec.provider, "source_fmt": file.extension, "attempt_id": rec.id})]
+        evidence: list[tuple[str, dict]] = [("source", source)]
+        by = {"kept_by": "owner"} if kept else {}
         if fp is not None:
             evidence += _evidence_pairs(fp, None)
-            evidence.append(("picked", {"recording": "matched"}))
+            evidence.append(("picked", {"recording": "matched" if matched else "mismatch", **by}))
         else:
-            evidence.append(("picked", {"recording": "not_checked", "reason": checked.no_preview}))
+            evidence.append(("picked", {"recording": "not_checked", "reason": checked.no_preview, **by}))
         measured = summary(verdict.analysis)
         if measured is not None:
             evidence.append(("verification", measured))
+        if not verdict.passed:
+            evidence.append(("quality_check", {
+                "status": "failed", "kept_by": "owner", "reason": verdict.reason,
+                "bitrate_kbps": verdict.bitrate_kbps, "cutoff_hz": verdict.cutoff_hz}))
         parts = [f"Done: {catalog.artist} – {catalog.title} ({catalog.mix_name})",
-                 "chosen by you" if fp is not None else "chosen by you, recording not checked", _mmss(seconds),
-                 format_line(verdict, rec.provider, file.extension)]
-        if verdict.level == "unverified":
+                 "chosen by you" if matched else "chosen by you, a different recording" if fp is not None
+                 else "chosen by you, recording not checked", _mmss(seconds),
+                 format_line(verdict, provider, source["source_fmt"])]
+        if not verdict.passed:
+            parts.append("kept anyway: failed the quality check")
+        elif verdict.level == "unverified":
             parts.append(f"unverified: {verdict.reason}")
         await self._file_or_wait(req, Filing(
             catalog=dataclasses.asdict(catalog), ext=checked.path.suffix.lstrip("."), track=track,
@@ -330,12 +353,13 @@ class PickedMixin:
     async def _hold_picked(self, req: Request, file: LosslessFile, checked: Checked, rec: AttemptRecorder) -> None:
         """Keep a doubtful file out of the library, with every warning there is, for the person to decide on."""
         verdict, fp = checked.verdict, checked.fingerprint
-        mismatch = fp is not None and fp.status == "failed"
+        mismatch = checked.mismatch
         fake = not verdict.passed
         reasons = ([verdict.reason] if fake else []) + ([f"a different recording: {fp.reason}"] if mismatch else [])
         # A refusal without a cutoff is a measured fact about the format, which listening cannot settle
         worth_hearing = not fake or bool(verdict.cutoff_hz)
-        kept = self._keep_rejected(req, checked.path) if worth_hearing else None
+        self._drop_decided()
+        kept = self._keep_rejected(req, await self._playable(checked)) if worth_hearing else None
         if worth_hearing and kept is None:
             await self._end_picked(req, "This file needs your ear, but it couldn't be kept aside: "
                                    f"{'; '.join(reasons)}. {AGAIN}", "filesystem")
@@ -352,6 +376,20 @@ class PickedMixin:
         self._set_state(req, RequestState.REJECTED)
         await self.notifier.send(f"Kept aside, not in your library: {req.raw_text}\n{'; '.join(reasons)}" if kept
                                  else f"Rejected: {req.raw_text}\n{'; '.join(reasons)}")
+
+    async def _playable(self, checked: Checked) -> Path:
+        """The file as the app can play it. The window on Windows can't play AIFF, and a file nobody can hear
+        could never be kept, so that one is held as FLAC: the same sound."""
+        if checked.path.suffix.lower() not in (".aiff", ".aif"):
+            return checked.path
+        try:
+            async with self._cpu:
+                out = await asyncio.to_thread(to_format, checked.path, "flac", checked.verdict.bit_depth)
+                made = await asyncio.to_thread(probe, out)
+        except (ConvertError, VerifyError) as e:
+            log.warning("could not make a playable copy of %s: %s", checked.path.name, e)
+            return checked.path
+        return out if made.duration_s >= checked.duration_s - CONVERT_SLACK_S else checked.path
 
     # -- endings ------------------------------------------------------------------------------------------
 
