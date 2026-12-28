@@ -18,6 +18,7 @@ from flackey.lossless import LosslessFile
 from flackey.name_search import (
     KEEP_SEARCHES,
     MAX_RESULTS,
+    QUIT_CLEANUP_S,
     NameSearch,
     query_text,
     rank_files,
@@ -113,6 +114,13 @@ def test_only_lossless_files_that_pass_the_hard_rules_and_the_rest_are_counted()
     assert ranked.hidden_unsuitable == 3
 
 
+def test_hidden_files_are_counted_like_shown_ones_each_file_once():
+    ranked = rank_files([f("a\\B.mp3", username=f"u{i}") for i in range(40)]
+                        + [f("a\\b.mp3", size=5), f("a\\hires.flac", sample_rate=96_000, username="x"),
+                           f("b\\hires.flac", sample_rate=96_000, username="y")], "b")
+    assert (ranked.hidden_formats, ranked.hidden_unsuitable) == (2, 1)
+
+
 def test_exact_copies_become_one_row_from_the_best_sharer():
     ranked = rank_files([
         f(username="busy", has_free_slot=False, queue_length=9), f(username="free"),
@@ -167,6 +175,17 @@ class FakeProvider:
         self.searched: list[str] = []
         self.hold: asyncio.Event | None = None
         self.cancelled = 0
+        self.finished: list[float] = []
+        self.old: list = []
+
+    async def finish_searches(self, timeout_s):
+        self.finished.append(timeout_s)
+
+    async def remove_old_typed_searches(self):
+        got = self.old.pop(0)
+        if isinstance(got, Exception):
+            raise got
+        return got
 
     async def health(self):
         return {"status": self.status, "username": "u"}
@@ -238,6 +257,39 @@ async def test_every_ending_has_its_own_answer(store, providers, text, status):
     assert out.status == status
     if status == "no_results" and providers[0].files:
         assert out.hidden_formats == 1
+
+
+async def test_control_characters_never_reach_the_screen_and_the_reference_keeps_the_file(store):
+    nasty = f("x\\Al\u202ebum\u2067\\Hallu\u200bcinogen\u202e - L\x9bS\u2028D\ufeff \u05d0\u200d.flac")
+    s = NameSearch(store, lambda: [FakeProvider([nasty])])
+    row = (await s.search("hallucinogen lsd")).results[0]
+    assert (row["filename"], row["folder"]) == ("Hallucinogen - LSD \u05d0\u200d.flac", "Album")
+    assert row["guess"]["artist"] == "Hallucinogen" and row["guess"]["title"] == "LSD \u05d0\u200d"
+    assert s.file_for(row["ref"]) is nasty
+
+
+async def test_closing_cancels_the_running_search_and_waits_for_the_cleanup(store):
+    p = FakeProvider([f()])
+    p.hold = asyncio.Event()
+    s = NameSearch(store, lambda: [p])
+    task = asyncio.create_task(s.search("a track"))
+    await settle()
+    await s.close()
+    assert (await task).status == "cancelled" and p.finished == [QUIT_CLEANUP_S]
+
+
+async def test_old_searches_are_removed_once_slskd_answers(store):
+    p = FakeProvider()
+    p.old = [LosslessUnavailable("x"), LosslessUnavailable("x"), 2]
+    providers = []
+
+    async def sleep(_):
+        providers[:] = [p]
+
+    await NameSearch(store, lambda: providers).remove_leftovers(sleep=sleep)
+    assert p.old == []
+    p.old = [ValueError("not json")]
+    await NameSearch(store, lambda: providers).remove_leftovers(sleep=sleep)     # given up, never raised
 
 
 async def test_a_new_search_replaces_the_one_before(store):

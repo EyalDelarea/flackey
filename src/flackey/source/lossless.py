@@ -83,6 +83,10 @@ class LosslessProvider(Protocol):
 
     async def search_typed(self, text: str, *, wait_s: float) -> list[LosslessFile]: ...
 
+    async def finish_searches(self, timeout_s: float) -> None: ...
+
+    async def remove_old_typed_searches(self) -> int: ...
+
     async def download(self, file: LosslessFile, *, first_byte_s: float, total_s: float, poll_s: float,
                        queue_wait_s: float | None = None, stall_s: float | None = None,
                        slow: SlowRule | None = None, on_progress: Callable[[TransferProgress], None] | None = None,

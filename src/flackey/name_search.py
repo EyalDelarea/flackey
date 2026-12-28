@@ -27,6 +27,8 @@ MIN_CHARS = 2                  # letters and digits: "U2" is a search, "a" is no
 MAX_CHARS = 200
 SEARCH_WAIT_S = 15.0           # somebody is watching; what has arrived by then is shown
 GONE_POLL_S = 0.3              # how often a running search checks that its page still waits
+QUIT_CLEANUP_S = 2.0           # the most a search still being removed from slskd may hold up quitting
+LEFTOVERS_POLL_S = 5.0
 MAX_RESULTS = 100
 KEEP_SEARCHES = 10             # searches whose results can still be opened by their `ref`
 TRACK_LENGTH_S = (60, 15 * 60)  # outside it a file is likelier a clip or a whole set than the track
@@ -125,6 +127,14 @@ def read_name(file: LosslessFile, typed: str) -> NameGuess:
     return NameGuess(artist, " ".join(title.split()) or whole, version)
 
 
+def _shown(path: str) -> str:
+    """A peer's path as it may reach the screen, the JSON and the database: without control, bidirectional
+    and invisible characters, which can make a name read as another one, and without half character pairs.
+    The two joiners stay: Persian and emoji are spelled with them."""
+    kept = (c for c in path if c in "\u200c\u200d" or unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp"))
+    return "".join(kept).encode("utf-8", "replace").decode("utf-8")
+
+
 # -- ranking ----------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -158,24 +168,30 @@ def _rank(f: LosslessFile, words: list[str]) -> tuple:
             {16: 0, 24: 1}.get(f.bit_depth or 0, 2), f.queue_length, -f.upload_speed_bps, f.path, f.username)
 
 
+def _same_file(f: LosslessFile) -> tuple:
+    return f.name.casefold(), f.size
+
+
 def rank_files(files: list[LosslessFile], typed: str) -> Ranked:
     """The files worth showing, best first. The hard rules of the automatic pick decide what is left out;
     the name never does. Copies with one name and size are one file: the best sharer's stands for them."""
     out, kept = Ranked(), []
+    formats, unsuitable = set(), set()
     nothing, policy = Reference("", "", None, None), PickPolicy()
     for f in files:
         rule = next((name for name, check in HARD_RULES if check(f, nothing, policy)), None)
         if rule is None:
             kept.append(f)
         elif rule != "extension":
-            out.hidden_unsuitable += 1
+            unsuitable.add(_same_file(f))
         elif f.extension in OTHER_AUDIO:
-            out.hidden_formats += 1
+            formats.add(_same_file(f))
+    out.hidden_formats, out.hidden_unsuitable = len(formats), len(unsuitable)
     words = _words(typed)
     kept.sort(key=lambda f: _rank(f, words))
     copies: dict[tuple, list[LosslessFile]] = {}
     for f in kept:
-        copies.setdefault((f.name.casefold(), f.size), []).append(f)
+        copies.setdefault(_same_file(f), []).append(f)
     out.total = len(copies)
     out.results = [RankedFile(c[0], len({f.username for f in c})) for c in list(copies.values())[:MAX_RESULTS]]
     return out
@@ -223,6 +239,29 @@ class NameSearch:
         if search_id is not None and self._current[0] != search_id:
             return False
         return self._current[1].cancel()
+
+    async def close(self) -> None:
+        """The app is quitting: stop the running search, and give slskd a moment to forget it."""
+        if self.cancel() and self._current is not None:
+            await asyncio.wait({self._current[1]})
+        for provider in self._providers():
+            await provider.finish_searches(QUIT_CLEANUP_S)
+
+    async def remove_leftovers(self, *, sleep=asyncio.sleep) -> None:
+        """At start: remove what an earlier run did not get to, once slskd answers. Never raises."""
+        while True:
+            try:
+                provider = next(iter(self._providers()), None)
+                if provider is not None:
+                    n = await provider.remove_old_typed_searches()
+                    log.debug("removed %d typed searches of an earlier run from slskd", n)
+                    return
+            except LosslessUnavailable:
+                pass                            # still starting
+            except Exception as e:      # noqa: BLE001 -- the type alone: slskd's answer holds search texts
+                log.debug("could not look for old typed searches: %s", type(e).__name__)
+                return
+            await sleep(LEFTOVERS_POLL_S)
 
     async def search(self, typed: str, *, search_id: str | None = None,
                      gone: Callable[[], Awaitable[bool]] | None = None) -> Answer:
@@ -274,8 +313,7 @@ class NameSearch:
         owned: dict[tuple, bool] = {}
         rows = []
         for r in ranked.results:
-            # Half a character pair in a peer's file name cannot be written as JSON or asked of the database
-            f = replace(r.file, path=r.file.path.encode("utf-8", "replace").decode("utf-8"))
+            f = replace(r.file, path=_shown(r.file.path))
             guess = read_name(f, text)
             key = (guess, f.length_s)
             if key not in owned:
