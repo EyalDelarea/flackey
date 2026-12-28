@@ -35,7 +35,7 @@ from . import __version__
 from .catalog import with_original_date
 from .deezer import DeezerApi, DeezerError
 from .identify import parse_version
-from .models import CatalogTrack, norm, norm_pair
+from .models import CatalogTrack, name_ratio, norm, norm_pair
 from .version import arrangement, says_extended, says_remaster, split_version
 
 log = logging.getLogger(__name__)
@@ -96,7 +96,7 @@ def same_version(a: str, b: str) -> bool:
     if a == b:
         return True
     # token_sort, not token_set: a bare "remix" is not the same as "bad company remix"
-    return bool(a and b) and fuzz.token_sort_ratio(a, b) >= 90
+    return bool(a and b) and name_ratio(a, b, fuzz.token_sort_ratio) >= 90
 
 
 @dataclass
@@ -156,7 +156,7 @@ def artist_matches(wanted: Wanted, artists: list[dict]) -> bool:
         x, y = norm_pair(_discogs_name(name or ""), wanted.first_artist)
         if x and x == y:
             return True
-    return fuzz.token_sort_ratio(*norm_pair(wanted.artist, _artist_line(artists))) >= 90
+    return name_ratio(wanted.artist, _artist_line(artists), fuzz.token_sort_ratio) >= 90
 
 
 def _tracks(tracklist: list[dict]):
@@ -176,7 +176,7 @@ def check_track(wanted: Wanted, track: dict, release_artists: list[dict]) -> Tra
     """Whether a Discogs tracklist entry is the wanted recording: same artist, near-identical title, same
     version, and a length within the gate. Every rule must pass; a missing length fails the gate."""
     base, versions = split_title(track.get("title") or "")
-    score = fuzz.ratio(*norm_pair(title_key(wanted.title), title_key(base)))
+    score = name_ratio(title_key(wanted.title), title_key(base), fuzz.ratio)
     if score < TITLE_MIN:
         return TrackCheck(False, f"title {base!r} ({score:.0f})")
     if not artist_matches(wanted, track.get("artists") or release_artists):
@@ -382,7 +382,7 @@ def _same_label(a: str | None, b: str | None) -> bool:
         return False
     strip = re.compile(r"\b(records?|recordings|music|ltd|inc)\b")
     na, nb = norm_pair(strip.sub(" ", norm(a)), strip.sub(" ", norm(b)))
-    return bool(na and nb) and (na == nb or fuzz.token_sort_ratio(na, nb) >= 90)
+    return bool(na and nb) and (na == nb or name_ratio(na, nb, fuzz.token_sort_ratio) >= 90)
 
 
 def _is_remaster_result(r: dict) -> bool:

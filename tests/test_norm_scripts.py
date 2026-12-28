@@ -6,6 +6,7 @@ import unicodedata
 from pathlib import Path
 
 import pytest
+from rapidfuzz import fuzz
 
 from flackey.lossless import (
     LosslessFile,
@@ -16,10 +17,10 @@ from flackey.lossless import (
     rank_same_song,
     rank_version,
 )
-from flackey.match import decide, score_candidate
-from flackey.models import Candidate, Query, latin_part, norm, norm_pair
+from flackey.match import decide
+from flackey.models import Candidate, Query, latin_part, name_ratio, norm, norm_pair
 from flackey.store import Store
-from flackey.tag_lookup import Wanted, artist_matches
+from flackey.tag_lookup import Wanted, artist_matches, check_track
 from flackey.version import agrees, split_version
 
 
@@ -233,30 +234,6 @@ def test_a_peers_file_with_one_of_the_two_names_ranks_as_before():
     assert rank_version(f, Reference("Omer Adam", "Tel Aviv", "סקאזי Remix", 200)) == 1
 
 
-@pytest.mark.parametrize("a,b", [
-    ("Omer Adam עומר אדם", "Omer Adam"), ("BTS 방탄소년단", "BTS (防弾少年団)"), ("Good Day (좋은 날)", "Good Day"),
-])
-def test_two_spellings_of_a_mixed_name_compare_by_what_they_share(a, b):
-    assert norm_pair(a, b) == (_norm_v088(a), _norm_v088(b))
-    assert norm_pair(b, a) == (_norm_v088(b), _norm_v088(a))
-
-
-@pytest.mark.parametrize("a,b", [
-    ("Love (שיר אהבה)", "Love (שיר פרידה)"), ("DJ עומר", "DJ Shadow"), ("שלום", "Shalom"), ("שלום", "Кино"),
-])
-def test_names_that_differ_are_compared_whole(a, b):
-    assert norm_pair(a, b) == (norm(a), norm(b))
-
-
-def test_a_mixed_name_scores_as_its_latin_half_did():
-    q = Query(raw="", artist="BTS 방탄소년단", title="Spring Day (봄날)", duration_s=200)
-    c = Candidate(source="deezer_bot", source_ref="1", artist="BTS (防弾少年団)", title="Spring Day", duration_s=200)
-    assert score_candidate(q, c, None).total == 100
-    raw = Query(raw="Omer Adam עומר אדם Tel Aviv", duration_s=200)
-    c = Candidate(source="deezer_bot", source_ref="1", artist="Omer Adam", title="Tel Aviv", duration_s=200)
-    assert score_candidate(raw, c, None).total == 100
-
-
 def test_the_tag_lookup_knows_an_artist_by_the_latin_half():
     wanted = Wanted("Omer Adam עומר אדם", "Tel Aviv", "", 200)
     assert artist_matches(wanted, [{"name": "Omer Adam"}])
@@ -271,7 +248,7 @@ def test_the_library_does_not_take_a_name_with_more_in_it_for_the_same(store: St
 
 
 @pytest.mark.parametrize("a,b,same", [
-    ("Skazi סקאזי Remix", "Skazi Extended Remix", True), ("Live 라이브", "Live", True),
+    ("Skazi סקאזי Remix", "Skazi Extended Remix", True), ("סקאזי Remix", "Remix", False), ("Live 라이브", "Live", True),
     ("Extended Mix 확장", "Extended Mix", True), ("סקאזי Remix", "אבי Remix", False),
     ("DJ דני Remix", "DJ אבי Remix", False), ("Remix דני", "Remix אבי", False), ("דני Extended Mix", "Original Mix", False),
 ])
@@ -281,3 +258,69 @@ def test_a_version_named_in_two_scripts_is_told_by_its_latin_name(a, b, same):
 
 def test_a_translated_extended_mix_is_the_originals():
     assert own_extended(_file("IU - Good Day (Extended Mix 확장).flac"), Reference("IU", "Good Day", None, 200))
+
+
+# ---- the Latin half alone names a track only when it holds a real word and the other side is all Latin ----
+
+OTHER = ["סיפור", "עומר אדם", "תל אביב", "История", "Кирилл", "Группа крови", "좋은 날", "아이유", "너랑 나", "夜", "ラブ・ストーリー",
+         "東京"]
+
+
+def _held(artist: str, title: str, cand_artist: str, cand_title: str) -> bool:
+    q = Query(raw=f"{artist} - {title}", artist=artist, title=title, duration_s=200)
+    c = Candidate(source="deezer_bot", source_ref="1", artist=cand_artist, title=cand_title, duration_s=200)
+    return not decide(q, [c], None).auto
+
+
+@pytest.mark.parametrize("asked,found", [
+    ("סיפור 2", "История 2"), ("סיפור 2", "2"), ("2", "סיפור 2"), ("סיפור 2", "סיפור 3"), ("סיפור 2", "סיפור"),
+    ("שיר Remix", "Remix"), ("שיר Vol. 2", "История Vol. 2"), ("שיר pt2", "Pt2"), ("Love (שיר)", "Love (песня)"),
+    ("Love ١", "Love"), ("第2章", "第3章"),
+])
+def test_another_track_by_the_same_artist_is_held(asked, found):
+    assert _held("עומר אדם", asked, "עומר אדם", found)
+    assert _held("Omer Adam", asked, "Omer Adam", found)
+
+
+@pytest.mark.parametrize("form", ["{}", "{} 2", "DJ {}", "{} (Remix)", "{} feat. {}", "Vol. 1 {}"])
+def test_no_two_names_in_other_scripts_are_taken_for_one(form):
+    for a, b in itertools.product(OTHER, OTHER):
+        x, y = form.replace("{}", a), form.replace("{}", b)
+        if a == b:
+            assert name_ratio(x, y) == 100
+            if "Remix" not in form:            # a remix is asked for by its version
+                assert not _held(x, x, y, y)
+            continue
+        assert name_ratio(x, y) == 0, (x, y)
+        assert _held("Omer Adam", x, "Omer Adam", y) and _held(x, "Tel Aviv", y, "Tel Aviv")
+        assert not artist_matches(Wanted(x, "t", "", 200), [{"name": y}])
+
+
+def test_the_tag_lookup_refuses_a_name_that_shares_only_a_number_or_dj():
+    def passes(artist: str, title: str, found_artist: str, found_title: str) -> bool:
+        track = {"title": found_title, "duration": "3:20"}
+        return check_track(Wanted(artist, title, "", 200), track, [{"name": found_artist}]).passed
+    assert not passes("IU", "좋은 날 2", "IU", "夜 2")
+    assert not passes("DJ עומר", "Love", "DJ Кирилл", "Love")
+    assert not passes("DJ עומר", "Love", "DJ", "Love")
+    assert passes("DJ עומר", "좋은 날 2", "DJ עומר", "좋은 날 2")
+    assert passes("Omer Adam עומר אדם", "Good Day (좋은 날)", "Omer Adam", "Good Day")
+
+
+def test_a_name_with_a_real_latin_half_is_still_picked():
+    assert not _held("Omer Adam עומר אדם", "Good Day (좋은 날)", "Omer Adam", "Good Day")
+    assert not _held("IU", "Good Day", "IU (아이유)", "Good Day (좋은 날)")
+    assert not _held("IU 아이유", "Good Day (좋은 날)", "IU (아이유)", "Good Day (좋은날)")
+
+
+def test_latin_names_score_as_before():
+    names = LATIN_ARTISTS + LATIN_TITLES
+    for a, b in itertools.product(names, names):
+        x, y = _norm_v088(a), _norm_v088(b)
+        assert norm_pair(a, b) == (x, y)
+        for ratio in (fuzz.token_set_ratio, fuzz.token_sort_ratio, fuzz.ratio):
+            assert name_ratio(a, b, ratio) == ratio(x, y)
+
+
+def test_an_extended_mix_that_shares_only_a_number_is_refused():
+    assert not own_extended(_file("IU - История 2 (Extended Mix).flac"), Reference("IU", "סיפור 2", None, 200))

@@ -30,7 +30,7 @@ from ..match import (
     score_candidate,
     versions_agree,
 )
-from ..models import TITLE_FLOOR, Candidate, Query, Request, is_original, norm, norm_pair
+from ..models import TITLE_FLOOR, Candidate, Query, Request, is_original, name_ratio, norm
 from ..reference import DeezerSearchError, Identification, identify_record, search_deezer
 from .records import query_candidate
 
@@ -115,7 +115,7 @@ def _scored(reading: Query, found: list[Candidate]) -> list[tuple[Candidate, Sco
     reading with no artist borrows the record's and must match the video's length instead (see `accepted`)."""
     out: list[tuple[Candidate, Score]] = []
     for c in found:
-        if fuzz.token_set_ratio(*norm_pair(reading.title, parse_version(c.title)[0])) < TITLE_FLOOR:
+        if name_ratio(reading.title, parse_version(c.title)[0]) < TITLE_FLOOR:
             continue
         if not reading.artist and not _fits(c, reading.duration_s):
             continue
@@ -167,8 +167,8 @@ def _words_points(reading: Query, c: Candidate) -> float:
     token_set: that one gives "Alpha x Beta" and "Alpha" both 100 for a record by Alpha, and telling those
     two apart is the point here. A reading with no artist has only its title to offer, so it is not
     credited with the record's artist it borrows for `accepted`."""
-    title = fuzz.token_sort_ratio(*norm_pair(reading.title, parse_version(c.title)[0]))
-    return title + (fuzz.token_sort_ratio(*norm_pair(reading.artist, c.artist)) if reading.artist else 0)
+    title = name_ratio(reading.title, parse_version(c.title)[0], fuzz.token_sort_ratio)
+    return title + (name_ratio(reading.artist, c.artist, fuzz.token_sort_ratio) if reading.artist else 0)
 
 
 def classify(results: list[ReadingResult], matched: int | None) -> Outcome:

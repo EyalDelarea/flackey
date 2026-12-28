@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -160,21 +161,49 @@ def other_scripts_agree(a: str, b: str) -> bool:
     return not x or not y or x == y or not _scripts(x) & _scripts(y)
 
 
+# Latin words that name no track and no artist by themselves, beside a name in another script
+_FILLER = frozenset({
+    "dj", "mc", "the", "and", "vs", "by", "feat", "ft", "featuring", "with", "prod", "vol", "volume", "pt", "part", "no",
+    "ep", "lp", "cd", "ost", "mv", "track", "mix", "remix", "remixed", "rmx", "version", "ver", "edit", "cut", "original",
+    "extended", "club", "radio", "live", "dub", "rework", "bootleg", "vip", "instrumental", "inst", "acapella",
+    "acoustic", "remaster", "remastered", "official", "video", "audio", "single"})
+
+
+def names_something(latin: str) -> bool:
+    """Whether a `latin_part` holds a real word: not only numbers, single letters and words like "DJ", "pt2"."""
+    words = (w.strip("0123456789") for w in latin.split())
+    return any(len(w) > 1 and w not in _FILLER for w in words)
+
+
 def norm_pair(a: str | None, b: str | None) -> tuple[str, str]:
-    """Both names `norm`ed, to be scored against each other. A name given in two scripts is often given in one
-    elsewhere ("Omer Adam עומר אדם", "Omer Adam"): where the Latin halves agree and the rest does not
-    contradict it, they are compared by those. For scores only. The library's own keys stay whole, or
-    "DJ עומר" would be "DJ"."""
+    """Both names `norm`ed, to be compared with each other. A name given in two scripts is often given in one
+    elsewhere ("Omer Adam עומר אדם", "Omer Adam"): against a name that is all Latin, its Latin half stands for
+    it, if both name something. The library's own keys stay whole."""
     x, y = norm(a), norm(b)
-    if x.isascii() and y.isascii():
-        return x, y
-    p, q = latin_part(x), latin_part(y)
-    shared = set(p.split()) & set(q.split())
-    # or one holds the other whole ("Good Day (feat. Eden)"); on two words, for "DJ" is in "DJ Shadow" too
-    agree = fuzz.token_sort_ratio(p, q) >= 90 or len(shared) >= 2 and shared in (set(p.split()), set(q.split()))
-    if p and q and agree and other_scripts_agree(x, y):
-        return p, q
+    if x.isascii() != y.isascii():
+        p, q = latin_part(x), latin_part(y)
+        if names_something(p) and names_something(q):
+            return p, q
     return x, y
+
+
+SAME_NAME = 80                 # the least two names in other scripts agree by, to count as agreeing at all
+
+
+def name_ratio(a: str | None, b: str | None, ratio: Callable[[str, str], float] = fuzz.token_set_ratio) -> float:
+    """How far two names agree, 0-100: `ratio` of the two `norm`ed. With another script in either it is all or
+    nothing, since a few shared letters or a shared "2" would lift a different track over the threshold: 0
+    unless the whole names, their parts in the other script and their numbers agree."""
+    whole_a, whole_b = norm(a), norm(b)
+    x, y = norm_pair(whole_a, whole_b)
+    score = ratio(x, y)
+    if whole_a.isascii() and whole_b.isascii():
+        return score
+    if {w for w in whole_a.split() if w.isdigit()} != {w for w in whole_b.split() if w.isdigit()}:
+        return 0
+    if not (x.isascii() and y.isascii()):
+        score = min(score, fuzz.token_sort_ratio(x, y), fuzz.ratio(other_scripts_part(x), other_scripts_part(y)))
+    return score if score >= SAME_NAME else 0
 
 
 # The least a Beatport record's title may agree with the request (token_set_ratio) and still name the file.

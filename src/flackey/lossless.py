@@ -9,8 +9,6 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields, replace
 
-from rapidfuzz import fuzz
-
 from .config import Settings
 from .identify import parse_version
 from .match import candidate_release, candidate_version
@@ -19,8 +17,9 @@ from .models import (
     CatalogTrack,
     is_original,
     latin_part,
+    name_ratio,
+    names_something,
     norm,
-    norm_pair,
     other_scripts_agree,
 )
 from .version import (
@@ -191,7 +190,7 @@ def _extra_words(title: str, ref: Reference) -> list[str]:
     version, and nor is the title's name in another script, "Good Day (좋은 날)", unless the asked title has a
     different one in that script."""
     wanted = norm(ref.title)
-    if latin_part(wanted) and other_scripts_agree(wanted, title):
+    if names_something(latin_part(wanted)) and other_scripts_agree(wanted, title):
         title = latin_part(title)
     asked = set(wanted.split())
     extra = [t for t in title.split() if t not in asked]
@@ -405,17 +404,17 @@ def rank_same_song(f: LosslessFile, ref: Reference) -> int:
     idle peer: every track of the album said "remastered 2024" like the request, the right file said
     "(Remastered)", and version ranked first (2026-10-14). Still a ranker, not a rule: the fingerprint decides."""
     title, _ = file_title(f.name, ref.artist)
-    return 0 if fuzz.token_set_ratio(*norm_pair(ref.title, title)) >= SAME_SONG_MIN else 1
+    return 0 if name_ratio(ref.title, title) >= SAME_SONG_MIN else 1
 
 
 def rank_title(f: LosslessFile, ref: Reference) -> int:
     title, _ = file_title(f.name, ref.artist)
-    return -(int(fuzz.token_set_ratio(*norm_pair(ref.title, title))) // 10)
+    return -(int(name_ratio(ref.title, title)) // 10)
 
 
 def rank_artist(f: LosslessFile, ref: Reference) -> int:
     artist, path = norm(first_artist(ref.artist)), norm(f.path)
-    return 0 if artist in path or (latin_part(artist) and latin_part(artist) in latin_part(path)) else 1
+    return 0 if artist in path or (names_something(latin_part(artist)) and latin_part(artist) in latin_part(path)) else 1
 
 
 # Spec §5: the hard rules reject only what can never satisfy the goal, and everything about identity ranks
