@@ -19,7 +19,7 @@ from ..events import EventBus, Status
 from ..fingerprint import fpcalc_available
 from ..inbox import Inbox
 from ..models import RequestKind, Verdict
-from ..name_search import NameSearch
+from ..name_search import NameSearch, _shown
 from ..picked import from_json
 from ..store import Store
 from ..telegram import TelegramLogin
@@ -90,8 +90,7 @@ class Bundles:
             f = from_json(raw)
         except ValueError:
             return None
-        # Half a character pair in a sharer's file name cannot be written as JSON
-        f = dataclasses.replace(f, path=f.path.encode("utf-8", "replace").decode("utf-8"))
+        f = dataclasses.replace(f, path=_shown(f.path))
         return {"filename": f.name, "folder": f.folder.replace("\\", "/").rsplit("/", 1)[-1], "extension": f.extension,
                 "size": f.size, "length_s": f.length_s, "sample_rate": f.sample_rate, "bit_depth": f.bit_depth}
 

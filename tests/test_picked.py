@@ -158,7 +158,7 @@ def test_an_ordinary_request_has_no_picked_file(tmp_path):
 
 
 def test_a_name_no_page_could_show_does_not_break_the_queue(tmp_path):
-    client, _, body = searched(tmp_path, lf(path="x\\bad \ud800 name.flac"))
+    client, _, body = searched(tmp_path, lf(path="x\\bad \ud800 na\u202eme.flac"))
     client.post("/api/search/pick", json=body)
     assert client.get("/api/queue").json()[0]["picked"]["filename"] == "bad ? name.flac"
 
