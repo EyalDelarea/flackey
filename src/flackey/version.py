@@ -16,9 +16,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass, field
 
-from rapidfuzz import fuzz
-
-from .models import CatalogTrack, is_original, norm
+from .models import CatalogTrack, is_original, name_ratio, norm
 
 _REMASTER_RE = re.compile(r"\bremaster", re.IGNORECASE)
 # The remaster wording as a whole, so "2024 Remaster" / "Remastered 2011" / "Digital Remaster" leave
@@ -49,15 +47,26 @@ def says_extended(*texts: str | None) -> bool:
     return any(t and _CUT_RE.search(t) for t in texts)
 
 
+def version_words(version: str | None) -> str:
+    """`version` normalised, without a translation in another script after its last word: "Live 라이브" is
+    "live". A name comes before the word ("דני Extended Mix") and stays, and one after "Remix" stays too: Hebrew
+    puts the remixer there."""
+    words = norm(version).split()
+    last = max((i for i, w in enumerate(words) if w.isascii()), default=-1)
+    if last >= 0 and words[last] in _GENERIC_WORDS | {"live", "extended"}:
+        words = words[:last + 1]
+    return " ".join(words)
+
+
 def arrangement(version: str | None) -> str:
     """The remix or edit `version` names, normalised; "" for the original, remastered or not, extended or
     not. "Liquid Soul Extended Remix" is Liquid Soul's remix, at its extended length."""
     v = _REMASTER_TEXT_RE.sub(" ", version or "")
     if _CUT_RE.search(v):
         v = _CUT_RE.sub(" ", v)
-        if set(norm(v).split()) <= _GENERIC_WORDS:
+        if set(version_words(v).split()) <= _GENERIC_WORDS:
             return ""
-    return "" if is_original(v) else norm(v)
+    return "" if is_original(v) else version_words(v)
 
 
 def named_version(version: str | None) -> str:
@@ -65,7 +74,7 @@ def named_version(version: str | None) -> str:
     for the original. "X Extended Remix" agrees with "X Remix" this way, as it did before issue #187, and
     "Club Mix" is not "Extended Mix"."""
     v = _REMASTER_TEXT_RE.sub(" ", version or "")
-    return "" if is_original(v) else norm(v)
+    return "" if is_original(v) else version_words(v)
 
 
 @dataclass(frozen=True)
@@ -117,7 +126,7 @@ def release_counts(asked: Version | None) -> bool:
 def same_arrangement(a: str, b: str) -> bool:
     if not a or not b:
         return a == b
-    return fuzz.token_set_ratio(a, b) >= SAME_ARRANGEMENT
+    return name_ratio(a, b) >= SAME_ARRANGEMENT
 
 
 def agrees(asked: Version, have: Version) -> bool:
