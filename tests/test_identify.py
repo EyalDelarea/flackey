@@ -570,7 +570,14 @@ T, P, S, N, O = (UnsupportedLink.SOUNDCLOUD_TRACK, UnsupportedLink.SOUNDCLOUD_PL
     ("https://soundcloud.com.evil.example/artist/track", O),
     ("notsoundcloud.com/artist/track", O),
     ("https://example.com", O),
-    ("example.com", O),
+    ("www.example.com", O),
+    ("bit.ly/abc", O),
+    ("bit.ly", O),
+    ("sample bit.ly/abc", O),
+    ("Artist - Song example.de/x", O),
+    ("Artist - Song https://example.me/x", O),
+    ("listen artist.bandcamp.com/track/x now", O),
+    ("Artist - Song www.example.me/x", O),
     ("example.com:8080/x", O),
     ("some-label.co.uk/release", O),
     ("t.me/channel/1", O),
@@ -597,7 +604,7 @@ def test_a_link_flackey_does_not_read_is_known_for_one(text, kind):
     "Armin van Buuren vs. Vini Vici - Great Spirit", "Artist vs.Other - Title", "A/B vs. C/D", "St.Germain", "Dr.No",
     "Artist - Title.mp3", "01.Artist-Title.flac", "Ph.D", "Selected.", "Kraftwerk - Dot.com", "The Orb - Girls.com (Remix)",
     "Artist: Title", "Re: Stacks", "What's Up?/Yes", "¿Quién?", "עומר אדם - תל אביב", "Кино/Группа крови", "http", "www",
-    "SoundCloud", "Bandcamp - Friday", "Youtube Star", "M.I.A. - Paper Planes w/ Bun B", "Hi-NRG 1.5/2.0", "a@b.com x",
+    "Radio.fm", "Rock.me/Amadeus", "Falco - Rock.me/Amadeus", "Girls.com", "Let.it/Be", "SoundCloud", "Bandcamp - Friday", "Youtube Star", "M.I.A. - Paper Planes w/ Bun B", "Hi-NRG 1.5/2.0", "a@b.com x",
 ])
 def test_a_typed_title_is_not_a_link(text):
     assert classify(text) == (RequestKind.TEXT, None)

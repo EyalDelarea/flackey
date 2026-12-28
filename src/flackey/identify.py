@@ -187,13 +187,16 @@ _SOUNDCLOUD_HOSTS = ("soundcloud.com", "snd.sc", "soundcloud.app.goo.gl")
 _SUPPORTED_HOSTS = ("youtube.com", "youtu.be", "spotify.com", "spotify.link")
 _MUSIC_HOSTS = (*_SOUNDCLOUD_HOSTS, *_SUPPORTED_HOSTS, "bandcamp.com", "apple.com", "mixcloud.com", "deezer.com",
                 "deezer.page.link", "tidal.com", "beatport.com", "qobuz.com", "audiomack.com", "hearthis.at",
-                "music.amazon.com", "junodownload.com", "traxsource.com", "discogs.com", "linktr.ee", "lnk.to")
-# Endings a web address without https:// is known by. Titles have dots too ("will.i.am", "Mr.Brightside",
-# "N.Y.C"), so an ending outside these is a title's; `_PATH_TLDS` count only with a "/" after them.
-_TLDS = frozenset({"com", "net", "org", "io", "fm", "app", "tv", "info"})
-_PATH_TLDS = _TLDS | {"co", "me", "ly", "gg", "to", "cc", "gl", "sc", "ee", "be", "de", "fr", "nl", "it", "es", "se",
-                      "pl", "ru", "uk", "il", "eu", "us", "ca", "au", "jp", "br", "ch", "at", "dev", "link", "page",
-                      "site", "online", "store", "shop", "music", "club", "live", "audio", "xyz", "band"}
+                "music.amazon.com", "junodownload.com", "traxsource.com", "discogs.com")
+# Where a shared link to a track often leads through: short links and social media
+_LINK_HOSTS = ("bit.ly", "t.co", "t.me", "tinyurl.com", "goo.gl", "linktr.ee", "lnk.to", "ffm.to", "fanlink.to",
+               "fanlink.tv", "hypeddit.com", "smarturl.it", "song.link", "album.link", "odesli.co", "we.tl", "vk.com",
+               "instagram.com", "facebook.com", "fb.me", "fb.watch", "tiktok.com", "twitter.com", "x.com",
+               "vimeo.com", "twitch.tv", "reddit.com", "dropbox.com", "drive.google.com")
+# Endings that make "host/path" a web address on any host. Those that are words are left out ("Rock.me/Amadeus",
+# "Let.it/Be"): an odd title let through costs a search, a title refused as a link cannot be asked for.
+_TLDS = frozenset({"com", "net", "org", "io", "fm", "app", "tv", "info", "co", "ly", "gg", "cc", "gl", "ee", "de", "fr",
+                   "nl", "es", "se", "pl", "ru", "uk", "il", "eu", "ca", "au", "jp", "br", "ch", "dev", "xyz"})
 # The pages of a SoundCloud profile that are not tracks, though they sit where a track's name does
 _SOUNDCLOUD_PAGES = frozenset({"tracks", "albums", "reposts", "likes", "popular-tracks", "followers", "following",
                                "comments", "spotlight", "toptracks"})
@@ -214,18 +217,19 @@ def _split_host(link: str) -> tuple[str, str]:
 
 
 def _bare_link(token: str, alone: bool) -> tuple[str, str] | None:
-    """`token` as host and path when it reads as a web address without a scheme. `alone`: it is all that was
-    pasted; among other words a name like "Girls.com" is taken for part of a title."""
+    """`token` as host and path when it reads as a web address without a scheme. Without a path ("Radio.fm",
+    "Girls.com") it is a title, unless it starts with "www." or is a known host and all that was pasted
+    (`alone`)."""
     # also "//host", and the "https:/host" or "https//host" of a careless copy
     host, path = _split_host(re.sub(r"^(?:https?:?)?/{1,2}", "", token, flags=re.IGNORECASE))
     if not _HOST_RE.fullmatch(host):
         return None
-    if ((path or alone) and _on(host, _MUSIC_HOSTS)) or (host.startswith("www.") and host.count(".") >= 2):
-        return host, path
-    tld = host.rsplit(".", 1)[-1]
-    if alone:
-        return (host, path) if tld in (_PATH_TLDS if path else _TLDS) else None
-    return (host, path) if path and tld in _TLDS else None
+    known = _on(host, _MUSIC_HOSTS + _LINK_HOSTS)
+    if path:
+        is_link = known or host.startswith("www.") or host.rsplit(".", 1)[-1] in _TLDS
+    else:
+        is_link = (known and alone) or (host.startswith("www.") and host.count(".") >= 2)
+    return (host, path) if is_link else None
 
 
 def _soundcloud_kind(host: str, path: str) -> UnsupportedLink:
