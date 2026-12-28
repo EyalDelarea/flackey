@@ -1152,7 +1152,7 @@ describe('a file picked from a search', () => {
     expect([v.bucket, v.stage, v.removable, v.action, v.reportable, v.searchAgain, v.outcome]).toEqual(['needs', 'choose', false, null, false, false, null])
     expect(v.status).toBe('Kept aside, not in your library yet')
     expect(v.checks.map(c => [c.label, c.say])).toEqual([
-      ['This looks like an MP3 saved as lossless', 'warn'], ["The recording couldn't be checked", 'warn']])
+      ['This looks like an MP3 saved as lossless', 'warn'], ["No matching preview was found, so the recording wasn't checked", 'warn']])
     expect(v.samples).toMatchObject({ kind: 'listen', reference: null, found: { key: 'found:5:quality+recording_not_checked', url: '/api/rejections/5/audio' },
       pick: { listened: false, note: 'Adds it to your library, marked with both warnings.' } })
     expect(bucketCounts([b])).toMatchObject({ needs: 1, failed: 0 })

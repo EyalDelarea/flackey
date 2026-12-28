@@ -457,7 +457,7 @@ const NO_EDGE_HZ = 22050
 const PICK_WARNING: Record<PickWarning, string> = {
   quality: 'This looks like an MP3 saved as lossless',
   different_recording: 'This looks like a different recording',
-  recording_not_checked: "The recording couldn't be checked",
+  recording_not_checked: "No matching preview was found, so the recording wasn't checked",
 }
 /** What a filed track says about a file the owner picked by hand: that they chose it, and what the recording
  *  check could not confirm. Nothing when the recording matched; that is said as for any track. */

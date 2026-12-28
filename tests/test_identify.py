@@ -590,6 +590,14 @@ T, P, S, N, O = (UnsupportedLink.SOUNDCLOUD_TRACK, UnsupportedLink.SOUNDCLOUD_PL
     ("www.youtube.com/watch?v=abc", N),
     ("youtu.be/abc", N),
     ("open.spotify.com/track/11dFghVXANMlKmJXsNCbNl", N),
+    ("listen:soundcloud.com/artist/track", T),
+    ("a|soundcloud.com/artist/track", T),
+    ("Artist - Song|www.soundcloud.com/artist/sets/ep", P),
+    ("listen:on.soundcloud.com/abc", S),
+    ("link:youtube.com/watch?v=abc", N),
+    ("a|artist.bandcamp.com/track/x", O),
+    ("spoti.fi/abc", O),
+    ("https://spoti.fi/abc", O),
 ])
 def test_a_link_flackey_does_not_read_is_known_for_one(text, kind):
     assert classify(text) == (RequestKind.TEXT, None)
@@ -604,6 +612,7 @@ def test_a_link_flackey_does_not_read_is_known_for_one(text, kind):
     "Armin van Buuren vs. Vini Vici - Great Spirit", "Artist vs.Other - Title", "A/B vs. C/D", "St.Germain", "Dr.No",
     "Artist - Title.mp3", "01.Artist-Title.flac", "Ph.D", "Selected.", "Kraftwerk - Dot.com", "The Orb - Girls.com (Remix)",
     "Artist: Title", "Re: Stacks", "What's Up?/Yes", "¿Quién?", "עומר אדם - תל אביב", "Кино/Группа крови", "http", "www",
+    "Track:x.co/y", "listen:soundcloud", "a|b", "rex.com",
     "Radio.fm", "Rock.me/Amadeus", "Falco - Rock.me/Amadeus", "Girls.com", "Let.it/Be", "SoundCloud", "Bandcamp - Friday", "Youtube Star", "M.I.A. - Paper Planes w/ Bun B", "Hi-NRG 1.5/2.0", "a@b.com x",
 ])
 def test_a_typed_title_is_not_a_link(text):
@@ -612,7 +621,7 @@ def test_a_typed_title_is_not_a_link(text):
 
 
 def test_a_long_paste_is_read_quickly():
-    for text in ("a" * 50_000, "a." * 25_000, "a-" * 25_000 + "!", "/" * 50_000, "a://" * 12_000, "." * 50_000):
+    for text in ("a" * 50_000, "a." * 25_000, "a-" * 25_000 + "!", "/" * 50_000, "a://" * 12_000, "." * 50_000, "soundcloud.com" * 4_000, "x|" * 25_000):
         start = time.perf_counter()
         unsupported_link(text)
         assert time.perf_counter() - start < 1

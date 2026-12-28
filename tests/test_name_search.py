@@ -390,7 +390,7 @@ def test_the_endpoint_tells_each_problem_apart(tmp_path, provider, body, code, s
 
 @pytest.mark.parametrize("text", [
     "https://youtu.be/dQw4w9WgXcQ", "youtube.com/watch?v=dQw4w9WgXcQ", "https://soundcloud.com/marble-owl/slow-harbour",
-    "https://example.com/x",
+    "https://example.com/x", "listen:soundcloud.com/x/y", "a|soundcloud.com/x/y", "spoti.fi/x",
 ])
 @pytest.mark.parametrize("connected", [True, False])
 def test_a_link_is_never_searched_for(tmp_path, text, connected):

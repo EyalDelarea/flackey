@@ -189,7 +189,7 @@ _MUSIC_HOSTS = (*_SOUNDCLOUD_HOSTS, *_SUPPORTED_HOSTS, "bandcamp.com", "apple.co
                 "deezer.page.link", "tidal.com", "beatport.com", "qobuz.com", "audiomack.com", "hearthis.at",
                 "music.amazon.com", "junodownload.com", "traxsource.com", "discogs.com")
 # Where a shared link to a track often leads through: short links and social media
-_LINK_HOSTS = ("bit.ly", "t.co", "t.me", "tinyurl.com", "goo.gl", "linktr.ee", "lnk.to", "ffm.to", "fanlink.to",
+_LINK_HOSTS = ("spoti.fi", "bit.ly", "t.co", "t.me", "tinyurl.com", "goo.gl", "linktr.ee", "lnk.to", "ffm.to", "fanlink.to",
                "fanlink.tv", "hypeddit.com", "smarturl.it", "song.link", "album.link", "odesli.co", "we.tl", "vk.com",
                "instagram.com", "facebook.com", "fb.me", "fb.watch", "tiktok.com", "twitter.com", "x.com",
                "vimeo.com", "twitch.tv", "reddit.com", "dropbox.com", "drive.google.com")
@@ -197,6 +197,10 @@ _LINK_HOSTS = ("bit.ly", "t.co", "t.me", "tinyurl.com", "goo.gl", "linktr.ee", "
 # "Let.it/Be"): an odd title let through costs a search, a title refused as a link cannot be asked for.
 _TLDS = frozenset({"com", "net", "org", "io", "fm", "app", "tv", "info", "co", "ly", "gg", "cc", "gl", "ee", "de", "fr",
                    "nl", "es", "se", "pl", "ru", "uk", "il", "eu", "ca", "au", "jp", "br", "ch", "dev", "xyz"})
+# A known host with a path, glued to what is before it: "listen:soundcloud.com/x/y", "title|soundcloud.com/x/y"
+_GLUED_LINK_RE = re.compile(
+    r"(?<![\w-])((?:[a-z0-9-]{1,63}\.)?(?:" + "|".join(map(re.escape, _MUSIC_HOSTS + _LINK_HOSTS)) + r"))(/\S+)",
+    re.IGNORECASE)
 # The pages of a SoundCloud profile that are not tracks, though they sit where a track's name does
 _SOUNDCLOUD_PAGES = frozenset({"tracks", "albums", "reposts", "likes", "popular-tracks", "followers", "following",
                                "comments", "spotlight", "toptracks"})
@@ -252,13 +256,15 @@ def unsupported_link(text: str) -> UnsupportedLink | None:
     if _SPOTIFY_URI_RE.search(text):
         return UnsupportedLink.OTHER
     tokens = [t for w in text.split() if (t := w.strip(_AROUND_LINK).rstrip("." + _AROUND_LINK))]
-    for token in tokens:
-        if link := _bare_link(token, alone=len(tokens) == 1):
-            host, path = link
-            if _on(host, _SOUNDCLOUD_HOSTS):
-                return _soundcloud_kind(host, path)
-            return UnsupportedLink.NO_SCHEME if _on(host, _SUPPORTED_HOSTS) else UnsupportedLink.OTHER
-    return None
+    link = next((found for t in tokens if (found := _bare_link(t, alone=len(tokens) == 1))), None)
+    if link is None and (m := _GLUED_LINK_RE.search(text)):
+        link = m.group(1).lower(), m.group(2).rstrip(_AROUND_LINK + ".")
+    if link is None:
+        return None
+    host, path = link
+    if _on(host, _SOUNDCLOUD_HOSTS):
+        return _soundcloud_kind(host, path)
+    return UnsupportedLink.NO_SCHEME if _on(host, _SUPPORTED_HOSTS) else UnsupportedLink.OTHER
 
 
 def _is_version(text: str) -> bool:
