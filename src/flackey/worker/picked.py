@@ -74,6 +74,22 @@ class Checked:
     def mismatch(self) -> bool:
         return self.fingerprint is not None and self.fingerprint.status == "failed"
 
+    @property
+    def quality_doubt(self) -> bool:
+        """It failed the quality check, or the check could not tell. The second alone holds no file back."""
+        return not self.verdict.passed or self.verdict.level == "unverified"
+
+    def doubts(self, kept: bool) -> str:
+        """What the filed file's own comment says is not certain; "" for a file that matched and was never held."""
+        if not kept and self.fingerprint is not None:
+            return ""
+        said = ["kept by you" if kept else "chosen by you"]
+        if self.fingerprint is None:
+            said.append("recording not checked")
+        elif self.mismatch:
+            said.append("looked like a different recording")
+        return ", ".join(said + (["quality in doubt"] if self.quality_doubt else []))
+
 
 class NotBrought(Exception):
     """This pass has no checked file: the attempt's outcome, and with `why` an ending that trying the same file
@@ -330,7 +346,7 @@ class PickedMixin:
             self.store.upsert_catalog_track(catalog)
             self.store.update_request(req.id, catalog_track_id=catalog.id)
         await asyncio.to_thread(write_tags, checked.path, catalog, verdict, artwork, source=provider,
-                                doubt="" if fp is not None else "chosen by you, recording not checked")
+                                doubt=checked.doubts(kept))
         track = {
             "fmt": verdict.fmt, "bitrate_kbps": verdict.bitrate_kbps, "cutoff_hz": verdict.cutoff_hz,
             "artist": catalog.artist, "title": catalog.title, "mix_name": catalog.mix_name, "duration_s": seconds,
@@ -381,7 +397,7 @@ class PickedMixin:
                                    f"{'; '.join(reasons)}. {AGAIN}", "filesystem")
             return
         recording = "mismatch" if mismatch else "matched" if fp is not None else "not_checked"
-        about = {"warnings": (["quality"] if fake else []) + (["recording"] if mismatch else []),
+        about = {"warnings": (["quality"] if checked.quality_doubt else []) + (["recording"] if mismatch else []),
                  "recording": recording, "reason": fp.reason if fp is not None else checked.no_preview,
                  "source_fmt": file.extension, "provider": rec.provider, "attempt_id": rec.id}
         self.store.add_rejection(

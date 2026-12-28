@@ -64,7 +64,9 @@ def receipt(store: Store, t: Track) -> dict:
             asked = store.get_request(t.request_id).raw_text or None
         except KeyError:
             pass
-    checks = [_recording(evidence.get("recording_match")), *_quality(evidence, t)]
+    picked = evidence.get("picked") or {}         # a file picked by hand says itself why there was no check
+    unchecked = {"status": "not_checked", "reason": picked.get("reason")} if picked.get("recording") == "not_checked" else None
+    checks = [_recording(evidence.get("recording_match") or unchecked), *_quality(evidence, t)]
     version = evidence.get("version_check")
     if version is not None:
         confirmed = version.get("status") == "confirmed"

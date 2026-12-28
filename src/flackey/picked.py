@@ -14,7 +14,7 @@ from pathlib import Path
 from .identify import parse_version
 from .library import present
 from .lossless import LOSSLESS_EXTENSIONS, LosslessFile
-from .models import Query, Rejection, RequestKind, Track, is_original, norm
+from .models import Query, Rejection, RequestKind, RequestState, Track, is_original, norm
 from .store import Store
 from .version import same_owned_version, split_version
 
@@ -103,7 +103,9 @@ def add_pick(store: Store, file: LosslessFile, typed: Query) -> tuple[int, bool]
     still under way or kept aside, answers with the request there already is. Never awaits between the look
     and the insert, so two clicks cannot both add one."""
     raw = to_json(file)
-    there = store.open_request_for_pick(raw)
+    # A held file that has vanished from the disk is nothing to answer with: the pick starts fresh
+    there = next((rid for rid in store.open_requests_for_pick(raw)
+                  if store.get_request(rid).state != RequestState.REJECTED or held_pick(store, rid)), None)
     if there is not None:
         return there, False
     typed.duration_s = file.length_s

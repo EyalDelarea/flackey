@@ -306,14 +306,14 @@ class Store:
         r = self.conn.execute("SELECT picked_file FROM requests WHERE id=?", (request_id,)).fetchone()
         return None if r is None else r["picked_file"]
 
-    def open_request_for_pick(self, picked_file: str) -> int | None:
-        """The request already fetching this very file, or holding it for the person to listen to."""
+    def open_requests_for_pick(self, picked_file: str) -> list[int]:
+        """The requests fetching this very file, or holding it for the person to listen to, as the rows have it."""
         marks = ",".join("?" * len(TERMINAL_STATES))
-        r = self.conn.execute(
+        rows = self.conn.execute(
             f"SELECT id FROM requests WHERE picked_file=? AND (state NOT IN ({marks}) OR (state=? AND EXISTS ("
-            "SELECT 1 FROM rejections WHERE request_id=requests.id AND audio_path IS NOT NULL))) ORDER BY id LIMIT 1",
-            [picked_file] + [str(s) for s in TERMINAL_STATES] + [str(RequestState.REJECTED)]).fetchone()
-        return None if r is None else int(r["id"])
+            "SELECT 1 FROM rejections WHERE request_id=requests.id AND audio_path IS NOT NULL))) ORDER BY id",
+            [picked_file] + [str(s) for s in TERMINAL_STATES] + [str(RequestState.REJECTED)]).fetchall()
+        return [int(r["id"]) for r in rows]
 
     def requests_with_held_pick(self) -> list[int]:
         """Refused files a person picked by hand and has not decided about yet, by request."""

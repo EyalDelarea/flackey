@@ -4,6 +4,7 @@ no Soulseek, no Deezer, no Telegram."""
 import asyncio
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,7 @@ from tests.test_web import make as make_web
 from tests.test_worker_lossless import lenv, lf, make  # noqa: F401 -- lenv is a fixture
 from tests.test_worker_picked import FOUND, MISMATCH, NONE, Env, own
 
-FAKE, WRONG, BOTH, UNCHECKED = "fake", "wrong", "both", "unchecked"
+FAKE, WRONG, BOTH, UNCHECKED, UNSURE = "fake", "wrong", "both", "unchecked", "unsure"
 
 
 @pytest.fixture
@@ -36,7 +37,9 @@ def env(lenv, monkeypatch, tmp_path):  # noqa: F811
 async def hold(env, how=WRONG, **kw):
     """A picked file held for `how`; the request and its held file."""
     env.preview = NONE if how == UNCHECKED else FOUND
-    if how != WRONG:
+    if how == UNSURE:
+        env.fp.result = replace(env.fp.result, score=0.824)
+    elif how != WRONG:
         env.detector.refuse(env.good)
     if how in (WRONG, BOTH):
         env.fp.result = MISMATCH
@@ -79,6 +82,47 @@ async def test_a_held_file_is_kept_after_listening_and_says_so(env, how, warning
     assert bool(env.lookup.asked) == bool(env.covers) == bool(tags.get("label")) == (recording == "matched")
     assert not held.path.exists() and page(env, done)["held"] is None
     assert not list(env.settings.tmp_dir.iterdir()) and env.provider.downloaded == ["a"]
+
+
+@requires_ffmpeg
+@pytest.mark.parametrize("how,unclear,said", [
+    (FAKE, False, "kept by you, quality in doubt"),
+    (WRONG, False, "kept by you, looked like a different recording"),
+    (WRONG, True, "kept by you, looked like a different recording, quality in doubt"),
+    (BOTH, False, "kept by you, looked like a different recording, quality in doubt"),
+    (UNCHECKED, False, "kept by you, recording not checked, quality in doubt"),
+    (UNSURE, False, "kept by you, recording not checked")])
+async def test_the_files_own_comment_never_says_verified(env, how, unclear, said):
+    if unclear:
+        env.detector.unverify(env.good)
+    r, held = await hold(env, how)
+    assert ("quality" in held.warnings) == ("quality in doubt" in said)      # every warning that applies
+    assert ("different_recording" in held.warnings) == ("different" in said)
+    assert ("recording_not_checked" in held.warnings) == ("not checked" in said)
+    await listen(env, r, held)
+    done = await env.worker.accept_rejection(r.id)
+    comment = read_tags(env.store.get_track(done.track_id).path)["comment"]
+    assert comment.startswith(f"flackey: unverified aiff, {said} · "), comment
+    assert not env.lookup.asked or how == FAKE
+
+
+@requires_ffmpeg
+async def test_an_unchecked_file_of_unclear_quality_says_both(env):
+    env.preview = NONE
+    env.detector.unverify(env.good)
+    r = await env.run()
+    comment = read_tags(env.store.get_track(r.track_id).path)["comment"]
+    assert comment.startswith("flackey: unverified aiff, chosen by you, recording not checked, quality in doubt · ")
+
+
+@requires_ffmpeg
+async def test_a_vanished_held_file_does_not_block_a_new_pick(env):
+    r, held = await hold(env)
+    assert env.pick() == r.id
+    held.path.unlink()
+    fresh = env.pick()
+    assert fresh != r.id and env.store.get_request(fresh).state == RequestState.QUEUED
+    assert env.pick() == fresh
 
 
 @requires_ffmpeg

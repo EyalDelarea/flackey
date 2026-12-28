@@ -73,6 +73,7 @@ def test_the_same_file_twice_is_one_request_until_that_one_is_over(tmp_path):
     again, new = add_pick(store, lf(), q)
     assert new and again != rid
     store.set_state(again, RequestState.REJECTED)
+    (tmp_path / "held.flac").write_bytes(b"fLaC")
     held = store.add_rejection(again, "r", None, None, None, audio_path=tmp_path / "held.flac")
     assert add_pick(store, lf(), q) == (again, False)            # kept aside: that one is waiting for an answer
     store.clear_rejection_audio(held)
