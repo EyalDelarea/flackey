@@ -103,7 +103,7 @@ class HeldPickMixin:
             if fp.status not in ("matched", "failed"):
                 raise ValueError(NOT_NOW)
         checked = Checked(tmp, probed.duration_s, verdict, fp, about.get("reason") or "")
-        news = {w for w, on in (("quality", not verdict.passed), ("recording", checked.mismatch)) if on}
+        news = {w for w, on in (("quality", checked.quality_doubt), ("recording", checked.mismatch)) if on}
         if not news <= set(about.get("warnings", [])):
             # The rules changed since it was held. The person listened knowing less than this
             self._note(held, warnings=sorted(news | set(about.get("warnings", []))), listened=False,

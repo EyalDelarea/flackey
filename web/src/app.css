@@ -583,7 +583,7 @@ button.sidebar-footer:hover { background: color-mix(in srgb, var(--selection) 50
 .trow:nth-child(even of .trow) { background: var(--alt); }
 .trow .cell { min-width: 0; }
 .trow .t { color: var(--text); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.trow .v { font-size: 11px; }
+.trow .v { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trow .kbps { display: inline-flex; justify-content: center; align-items: center; gap: 4px; color: var(--text); }
 .trow .fmt { font-variant-numeric: tabular-nums; font-size: 11px; letter-spacing: .02em; }
 .trow .kbps svg { color: var(--green); }
