@@ -22,3 +22,19 @@ it('gives link buttons a blue that clears 4.5:1 on white', () => {
   expect(color).not.toBe('--accent')
   expect(lightToken(color!)).toBe('#0060DF')
 })
+
+it('gives the link buttons on search results a blue that clears 4.5:1 on a dark open row', () => {
+  const app = readFileSync(resolve(__dirname, 'app.css'), 'utf8')
+  const hex = app.match(/prefers-color-scheme: dark\) \{ \.search-panel \{ --link-text: #([0-9A-F]{6})/)![1]
+  const light = (rgb: number[]) => rgb.map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+  const row = 0x2a + 0.03 * (255 - 0x2a)         // --alt over --group
+  const text = light([0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)))
+  expect((text + 0.05) / (light([row, row, row]) + 0.05)).toBeGreaterThanOrEqual(4.5)
+})
+
+it('lets the badge of a picked file wrap instead of cutting it off', () => {
+  const app = readFileSync(resolve(__dirname, 'app.css'), 'utf8')
+  expect(app).toMatch(/\.trow\.badged \.v \{[^}]*white-space: normal/)
+  expect(app).not.toMatch(/\.trow \{ height: 44px/)
+})

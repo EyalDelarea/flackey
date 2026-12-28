@@ -1270,3 +1270,52 @@ it('puts a search in place of the list, and searches again for a pick that faile
   expect(screen.getByRole('tab', { name: 'History' })).toBeInTheDocument()
   search.mockRestore()
 })
+
+it('shows where a held file stands when discarding it fails, so its row can be removed', async () => {
+  const discard = vi.spyOn(api, 'discardHeld').mockRejectedValue(new ApiError(400, "This file isn't here any more. Search again to pick a copy."))
+  const refresh = vi.fn(async () => undefined)
+  const live = { ...makeLive([heldRow()]), refresh } as ReturnType<typeof makeLive>
+  const { rerender } = render(<DownloadPage live={live} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Discard file' }))
+  expect(await screen.findByText(/This file isn't here any more/)).toBeInTheDocument()
+  expect(refresh).toHaveBeenCalled()
+  rerender(<DownloadPage live={makeLive([{ ...heldRow(), picked: { ...heldRow().picked!, held: null } }])} />)
+  fireEvent.click(screen.getByRole('tab', { name: /^Failed/ }))
+  expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument()
+  discard.mockRestore()
+})
+
+describe('the focus after deciding on a held file', () => {
+  const other = { ...heldRow(), request: { ...heldRow().request, id: 30, query_title: 'Track 30' }, picked: { ...heldRow().picked!, held: { ...heldRow().picked!.held!, rejection_id: 4 } } }
+  const press = (n = 0) => { const b = screen.getAllByRole('button', { name: 'Discard file' })[n]; b.focus(); fireEvent.click(b) }
+  const plays = () => screen.getAllByRole('button', { name: /^Play/ })
+  beforeEach(() => { vi.spyOn(api, 'discardHeld').mockResolvedValue(undefined as never) })
+  it('goes to the next file that waits, then to the tab', async () => {
+    const { rerender } = render(<DownloadPage live={makeLive([heldRow(), other])} />)
+    press()
+    await waitFor(() => expect(api.discardHeld).toHaveBeenCalled())
+    rerender(<DownloadPage live={makeLive([other])} />)
+    expect(plays()[0]).toHaveFocus()
+    press()
+    await act(async () => undefined)
+    rerender(<DownloadPage live={makeLive([])} />)
+    expect(screen.getByRole('tab', { name: 'Downloads' })).toHaveFocus()
+  })
+  it('goes to Play when a new warning asks for another listen', async () => {
+    vi.mocked(api.accept).mockReset().mockRejectedValue(new ApiError(400, 'There is a new warning about this file. Listen to it again, then decide.'))
+    const { rerender } = render(<DownloadPage live={makeLive([heldRow(true)])} />)
+    const keep = screen.getByRole('button', { name: /Keep it anyway/ }); keep.focus(); fireEvent.click(keep)
+    await screen.findByText(/There is a new warning about/)
+    const again = heldRow(); again.picked!.held!.warnings = ['quality', 'different_recording']
+    rerender(<DownloadPage live={makeLive([again])} />)
+    expect(plays().at(-1)).toHaveFocus()
+  })
+  it('stays where the person moved it', async () => {
+    const { rerender } = render(<DownloadPage live={makeLive([heldRow(), other])} />)
+    press()
+    await act(async () => undefined)
+    const field = screen.getByLabelText('Paste a link or type a track name'); field.focus()
+    rerender(<DownloadPage live={makeLive([other])} />)
+    expect(field).toHaveFocus()
+  })
+})

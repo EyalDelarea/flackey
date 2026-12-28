@@ -9,7 +9,8 @@ export type SearchPhase =
   | { kind: 'none'; hidden: number }
   | { kind: 'off' }
   | { kind: 'problem'; text: string }
-export interface Note { text: string; tone: 'info' | 'error' | 'long' }
+/** `about`: the text in the box that was refused. */
+export interface Note { text: string; tone: 'info' | 'error' | 'long'; about?: string }
 export interface NameSearch {
   text: string; setText: (t: string) => void
   note: Note | null
@@ -20,8 +21,11 @@ export interface NameSearch {
   submit: () => void
   search: (query: string) => void
   close: () => void
-  /** A result was taken: the box is empty again and the list is back. */
-  taken: (alreadyThere: boolean) => void
+  /** The last text searched for: done with, unlike anything else that stands in the box. */
+  searched: string
+  /** A result was taken: the list is back, and the box loses the text that found it. `late`: its form was
+   *  gone by then, so whatever is open now belongs to something else. */
+  taken: (alreadyThere: boolean, late?: boolean) => void
 }
 
 const SCHEME = /[a-z][a-z0-9+.-]{1,30}:\/\/[^\s/]|spotify:(?:track|album|playlist|artist|user|episode|show):\w/i
@@ -37,9 +41,9 @@ const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).sli
 const UNREACHABLE = "Couldn't reach Flackey. Try again."
 // Longer than this, a message gets its own line under the box
 const LONG = 60
-const problem = (err: unknown): Note => {
+const problem = (err: unknown, about: string): Note => {
   const text = err instanceof ApiError ? err.message : 'Something went wrong. Try again.'
-  return { text, tone: text.length > LONG ? 'long' : 'error' }
+  return { text, tone: text.length > LONG ? 'long' : 'error', about }
 }
 
 /** The box on Download and what it opened. App holds this, so a look at another tab loses neither the text,
@@ -49,15 +53,18 @@ export function useNameSearch(add: (url: string) => Promise<string>): NameSearch
   const [note, setNote] = useState<Note | null>(null)
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<NameSearch['open']>(null)
+  const [searched, setSearched] = useState('')
   // The one search whose answer counts. An answer to any other is late, and dropped.
   const current = useRef<{ id: string; abort: AbortController } | null>(null)
   const timer = useRef(0)
+  const shown = useRef<Note | null>(null)
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   const say = (n: Note | null) => {
     window.clearTimeout(timer.current)
+    shown.current = n
     setNote(n)
-    if (n?.tone === 'info') timer.current = window.setTimeout(() => setNote(null), 6000)
+    if (n?.tone === 'info') timer.current = window.setTimeout(() => say(null), 6000)
   }
   const drop = () => {
     const was = current.current
@@ -68,15 +75,20 @@ export function useNameSearch(add: (url: string) => Promise<string>): NameSearch
   }
   const close = () => { drop(); setOpen(null) }
 
-  const addLink = async (url: string) => {
+  /** Good news that may come late: it never replaces a message about something newer. */
+  const tell = (text: string) => { if (shown.current == null || shown.current.tone === 'info') say({ text, tone: 'info' }) }
+
+  // `over`: what was open when the link was sent
+  const addLink = async (url: string, over = open) => {
     if (adding) return
     setAdding(true); say(null)
     try {
       const summary = await add(url)
       setTextState(t => (t.trim() === url ? '' : t))
-      close()
-      say({ text: summary, tone: 'info' })
-    } catch (err) { say(problem(err)) } finally { setAdding(false) }
+      // The list with the new row comes back only from a message: results, or a search begun since, stay
+      setOpen(now => (now === over && now?.phase.kind !== 'results' && now?.phase.kind !== 'searching' ? null : now))
+      tell(summary)
+    } catch (err) { say(problem(err, url)) } finally { setAdding(false) }
   }
 
   const search = async (query: string) => {
@@ -84,15 +96,15 @@ export function useNameSearch(add: (url: string) => Promise<string>): NameSearch
     drop()
     const mine = { id: newId(), abort: new AbortController() }
     current.current = mine
-    say(null)
-    const before = open
+    say(null); setSearched(query)
+    const before = open?.phase.kind === 'searching' ? null : open
     setOpen({ query, phase: { kind: 'searching' } })
     const show = (phase: SearchPhase) => setOpen({ query, phase })
     try {
       const answer = await api.search(query, mine.id, mine.abort.signal)
       if (current.current !== mine) return
       current.current = null
-      if (answer.status === 'link') { setOpen(before?.phase.kind === 'searching' ? null : before); void addLink(query) }
+      if (answer.status === 'link') { setOpen(before); void addLink(query, before) }
       else if (answer.status === 'cancelled') show({ kind: 'problem', text: 'This search was stopped by another one.' })
       else if (answer.status === 'no_results') show({ kind: 'none', hidden: answer.hidden_formats })
       else show({ kind: 'results', answer })
@@ -101,15 +113,18 @@ export function useNameSearch(add: (url: string) => Promise<string>): NameSearch
       current.current = null
       const status = err instanceof ApiError ? err.status : 0
       if (status === 409) show({ kind: 'off' })
-      else if (status === 400) { setOpen(null); say(problem(err)) }       // too short or too long: about the text
+      else if (status === 400) { setOpen(null); say(problem(err, query)) }       // too short or too long: about the text
       else show({ kind: 'problem', text: err instanceof ApiError ? err.message : UNREACHABLE })
     }
   }
 
   return {
-    text, note, adding, open, close,
+    text, note, adding, open, close, searched,
     setText: t => { setTextState(t); say(null) },
-    search: q => { setTextState(q); void search(q) },
+    search: q => {
+      setTextState(t => (!t.trim() || t.trim() === searched ? q : t))        // a link typed meanwhile stays
+      void search(q)
+    },
     submit: () => {
       const typed = text.trim()
       if (!typed) say({ text: 'Paste a link or type a track name first.', tone: 'error' })
@@ -117,9 +132,12 @@ export function useNameSearch(add: (url: string) => Promise<string>): NameSearch
       else if (surelyLink(typed)) void addLink(typed)
       else void search(typed)
     },
-    taken: alreadyThere => {
-      close(); setTextState('')
-      say({ text: alreadyThere ? 'That file is already in your downloads.' : 'Added to your downloads.', tone: 'info' })
+    taken: (alreadyThere, late) => {
+      if (!late) {
+        close()
+        setTextState(t => (t.trim() === open?.query ? '' : t))
+      }
+      tell(alreadyThere ? 'That file is already in your downloads.' : 'Added to your downloads.')
     },
   }
 }

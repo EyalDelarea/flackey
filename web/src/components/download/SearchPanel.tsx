@@ -6,15 +6,20 @@ import { mmss, plural } from '../../presentation'
 import Icon from '../Icon'
 import type { NameSearch } from './nameSearch'
 
+/** The button that was pressed is gone, and the focus with it: the box is where the person goes on. */
+const refocus = () => {
+  if (document.activeElement === document.body) document.getElementById('download-link')?.focus()
+}
 const FIRST = 8            // rows before "Show more"
 
 /** What a typed name opened, in place of the list below the box. Every name on it comes from strangers on
  *  Soulseek: shown as text only, each in its own <bdi> so a right-to-left one cannot reorder its neighbours. */
 export default function SearchPanel({ names, onSettings, onTaken }: {
-  names: NameSearch; onSettings?: () => void; onTaken: (alreadyThere: boolean) => void
+  names: NameSearch; onSettings?: () => void; onTaken: (alreadyThere: boolean, late?: boolean) => void
 }) {
   const { close, search } = names
   const { query, phase } = names.open!
+  useEffect(() => { refocus(); return refocus }, [phase])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || document.querySelector('[aria-modal="true"]')) return
@@ -56,7 +61,7 @@ function Message({ title, text, busy, children }: { title: ReactNode; text: stri
 }
 
 function Results({ query, answer, onClose, onAgain, onTaken }: {
-  query: string; answer: SearchAnswer; onClose: () => void; onAgain: () => void; onTaken: (alreadyThere: boolean) => void
+  query: string; answer: SearchAnswer; onClose: () => void; onAgain: () => void; onTaken: (alreadyThere: boolean, late?: boolean) => void
 }) {
   const [all, setAll] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
@@ -93,7 +98,7 @@ const waitText = (r: SearchResult) => r.free_slot ? 'Free now' : r.queue_length 
 
 function Result({ r, open, onOpen, onCancel, onAgain, onTaken }: {
   r: SearchResult; open: boolean; onOpen: () => void; onCancel: () => void; onAgain: () => void
-  onTaken: (alreadyThere: boolean) => void
+  onTaken: (alreadyThere: boolean, late?: boolean) => void
 }) {
   const row = useRef<HTMLLIElement>(null)
   useEffect(() => { if (open) row.current?.scrollIntoView?.({ block: 'nearest' }) }, [open])
@@ -119,7 +124,7 @@ function Result({ r, open, onOpen, onCancel, onAgain, onTaken }: {
 
 /** The name the file will carry, read from its file name and there to be corrected before it is fetched. */
 function NameForm({ r, onCancel, onAgain, onTaken }: {
-  r: SearchResult; onCancel: () => void; onAgain: () => void; onTaken: (alreadyThere: boolean) => void
+  r: SearchResult; onCancel: () => void; onAgain: () => void; onTaken: (alreadyThere: boolean, late?: boolean) => void
 }) {
   const [artist, setArtist] = useState(r.guess.artist ?? '')
   const [title, setTitle] = useState(r.guess.title)
@@ -127,6 +132,8 @@ function NameForm({ r, onCancel, onAgain, onTaken }: {
   const [error, setError] = useState<{ text: string; expired?: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const sent = useRef(false)       // a second press before the first answer adds nothing twice
+  const here = useRef(true)
+  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
   const first = useRef<HTMLInputElement>(null)
   useEffect(() => { first.current?.focus({ preventScroll: true }) }, [])
   const submit = async (e: FormEvent) => {
@@ -136,7 +143,7 @@ function NameForm({ r, onCancel, onAgain, onTaken }: {
     sent.current = true; setBusy(true); setError(null)
     try {
       const answer = await api.pickResult({ ref: r.ref, artist: artist.trim(), title: title.trim(), version: version.trim() })
-      onTaken(answer.status === 'already_added')
+      onTaken(answer.status === 'already_added', !here.current)
     } catch (err) {
       sent.current = false; setBusy(false)
       setError(err instanceof ApiError ? { text: err.message, expired: err.status === 410 }

@@ -90,10 +90,10 @@ export default function TrackTable({ tracks, onReveal, onUpgrade, recheckRunning
       const compactMeta = [c?.genre, c?.label, year].filter(Boolean).join(' · ')
       const badge = trustBadge(t)
       const open = selected === t.id
-      return (<Fragment key={t.id}><div className={`trow${open ? ' selected' : ''}${lossy ? ' lossy-row' : ''}`} aria-expanded={open}
+      return (<Fragment key={t.id}><div className={`trow${open ? ' selected' : ''}${lossy ? ' lossy-row' : ''}${badge ? ' badged' : ''}`} aria-expanded={open}
         onClick={() => setSelected(open ? null : t.id)} onDoubleClick={() => onReveal(t.path)}>
         <Artwork url={c?.artwork_url ?? null} title={releaseOf(c)} small />
-        <div className="cell"><div className="t" title={`${t.artist} – ${t.title}`}>{t.artist} – {t.title}</div><div className="v">{t.mix_name}{badge && <span className={`trust-badge ${badge.tone}`}>{badge.text}</span>}</div>
+        <div className="cell"><div className="t" title={`${t.artist} – ${t.title}`}>{t.artist} – {t.title}</div><div className="v">{t.mix_name}{badge && <>{' '}<span className={`trust-badge ${badge.tone}`}>{badge.text}</span></>}</div>
           {compactMeta && <div className="v compact-meta">{compactMeta}</div>}</div>
         {/* A faint dash where there is no value, so the real genres and labels stand out down the column */}
         <span className="ellipsis col-optional" title={c?.genre ?? undefined}>{c?.genre ?? <span className="missing" aria-label="Unknown">—</span>}</span>

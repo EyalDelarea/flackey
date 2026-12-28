@@ -163,6 +163,8 @@ export const bucketOf = (state: RequestState): Bucket => BUCKET_OF[state]
 /** A file the owner picked from a search that a check doubts. Its state is `rejected`, like a refused copy's,
  *  but nothing is over: it waits for the owner. So these two, and not the state alone, say where a row is. */
 const heldPick = (b: Pick<Bundle, 'picked'>) => b.picked?.held ?? null
+/** A picked file that was held and has vanished from the disk: the server no longer calls it held. */
+const goneFrom = (b: Bundle) => b.request.state === 'rejected' && b.picked != null && !heldPick(b) && !b.picked.discarded && hasKeptCopy(b.rejection)
 export const bucketFor = (b: Pick<Bundle, 'request' | 'picked'>): Bucket => heldPick(b) ? 'needs' : bucketOf(b.request.state)
 export const stageFor = (b: Pick<Bundle, 'request' | 'picked'>): Stage | null => heldPick(b) ? 'choose' : stageOf(b.request)
 
@@ -454,10 +456,11 @@ function stepsFor(r: Request): StepView[] | null {
 /* The spectral check's "no edge found": Nyquist of its 44.1 kHz analysis, the same `NO_EDGE_HZ` as
    src/flackey/models.py (`test_the_no_edge_value_matches_the_ui` keeps the two equal). */
 const NO_EDGE_HZ = 22050
+// Each has to be true for a clear refusal and for a check that could not tell, which arrive as the same warning
 const PICK_WARNING: Record<PickWarning, string> = {
-  quality: 'This looks like an MP3 saved as lossless',
+  quality: 'This may be an MP3 saved as lossless',
   different_recording: 'This looks like a different recording',
-  recording_not_checked: "No matching preview was found, so the recording wasn't checked",
+  recording_not_checked: "Flackey couldn't confirm that this is the right recording",
 }
 /** What a filed track says about a file the owner picked by hand: that they chose it, and what the recording
  *  check could not confirm. Nothing when the recording matched; that is said as for any track. */
@@ -467,7 +470,7 @@ function ownWords(b: Bundle): string | null {
     : recording === 'mismatch' ? 'Chosen by you. Looks like a different recording' : null
 }
 function checksFor(b: Bundle): CheckView[] {
-  if (b.picked?.discarded) return []
+  if (b.picked?.discarded || goneFrom(b)) return []
   const held = heldPick(b)
   if (held) return held.warnings.map(w => ({ label: PICK_WARNING[w], value: '', ok: null, say: 'warn' }))
   const out: CheckView[] = []
@@ -735,7 +738,7 @@ function samplesFor(b: Bundle): SamplesView | null {
   const held = heldPick(b)
   if (held) return pickSamples(b, held)
   const rj = b.rejection
-  if (b.request.state !== 'rejected' || !rj) return null
+  if (b.request.state !== 'rejected' || !rj || goneFrom(b)) return null
   const found = hasKeptCopy(rj)
     ? { key: `found:${rj.id}`, label: 'the copy Flackey found', url: rejectedAudioUrl(rj.id) } : null
   if (rj.kind !== 'different_recording') return found ? { found, reference: null, video: null, kind: 'listen' } : null
@@ -889,6 +892,7 @@ export function presentRow(b: Bundle, opts: PresentOpts): RowView {
         break
       }
       if (b.picked?.discarded) { v.status = 'You discarded this file'; break }
+      if (goneFrom(b)) { v.status = "This file isn't here any more"; break }
       const reason = b.rejection?.reason || r.error_message || 'Failed the quality check'
       // A refused copy is moved aside rather than deleted, so the owner can hear it and overrule (issues
       // #92, #97). The row must not announce a deletion while a play button for that very file sits under

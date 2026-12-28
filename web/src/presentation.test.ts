@@ -1152,7 +1152,7 @@ describe('a file picked from a search', () => {
     expect([v.bucket, v.stage, v.removable, v.action, v.reportable, v.searchAgain, v.outcome]).toEqual(['needs', 'choose', false, null, false, false, null])
     expect(v.status).toBe('Kept aside, not in your library yet')
     expect(v.checks.map(c => [c.label, c.say])).toEqual([
-      ['This looks like an MP3 saved as lossless', 'warn'], ["No matching preview was found, so the recording wasn't checked", 'warn']])
+      ['This may be an MP3 saved as lossless', 'warn'], ["Flackey couldn't confirm that this is the right recording", 'warn']])
     expect(v.samples).toMatchObject({ kind: 'listen', reference: null, found: { key: 'found:5:quality+recording_not_checked', url: '/api/rejections/5/audio' },
       pick: { listened: false, note: 'Adds it to your library, marked with both warnings.' } })
     expect(bucketCounts([b])).toMatchObject({ needs: 1, failed: 0 })
@@ -1178,6 +1178,14 @@ describe('a file picked from a search', () => {
   it('says a discarded one was discarded, and nothing about its checks', () => {
     const v = presentRow(bundle({ state: 'rejected' }, { picked: { ...file, held: null, discarded: true } }), opts)
     expect([v.bucket, v.status, v.checks, v.reportable, v.searchAgain, v.removable]).toEqual(['failed', 'You discarded this file', [], false, true, true])
+  })
+
+  it('offers nothing to hear or keep once the held file is gone from the disk', () => {
+    const rejection = { id: 5, request_id: 1, reason: 'cutoff at 16000 Hz', bitrate_kbps: null, cutoff_hz: 16000, spectrogram_path: null,
+      kind: 'quality', audio_path: '/gone.flac' } as unknown as Bundle['rejection']
+    const v = presentRow(bundle({ state: 'rejected' }, { rejection, picked: { ...file, held: null } }), opts)
+    expect([v.bucket, v.status, v.samples, v.checks, v.searchAgain, v.removable])
+      .toEqual(['failed', "This file isn't here any more", null, [], true, true])
   })
 
   it('never tells anyone to paste a link that was never there', () => {

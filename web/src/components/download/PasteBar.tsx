@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { usePlatform } from '../../platform'
 import Toolbar from '../Toolbar'
-import { readsAsLink } from './nameSearch'
+import { readsAsLink, surelyLink } from './nameSearch'
 import type { NameSearch } from './nameSearch'
 
 /** Typing into a field, so a paste there is that field's own -- or inside an open dialog, which the link
@@ -26,10 +26,14 @@ export default function PasteBar({ names }: { names: NameSearch }) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [platform])
-  // A refused link stays in the box, selected: typing the name replaces it
-  const refused = note != null && note.tone !== 'info' && text !== ''
-  useEffect(() => { if (refused) { field.current?.focus(); field.current?.select() } }, [refused])
   const typed = text.trim()
+  // A refused link stays in the box, selected: typing the name replaces it. Not when the answer came after
+  // the person moved on, to other text or to another field.
+  const refused = note?.about != null && note.about === typed
+  useEffect(() => {
+    if (!refused || (document.activeElement !== field.current && editing(document.activeElement))) return
+    field.current?.focus(); field.current?.select()
+  }, [refused])
   const running = open?.phase.kind === 'searching' && open.query === typed
   return (
     <Toolbar>
@@ -37,7 +41,9 @@ export default function PasteBar({ names }: { names: NameSearch }) {
         <label className="paste-label" htmlFor="download-link">Paste a link or type a track name</label>
         <div className="paste-controls">
           <input id="download-link" ref={field} className="input" placeholder="YouTube or Spotify link, or artist and title"
-            dir="auto" autoComplete="off" autoCorrect="off" spellCheck={false} value={text} onChange={e => names.setText(e.target.value)} />
+            dir="auto" autoComplete="off" autoCorrect="off" spellCheck={false} value={text} onChange={e => names.setText(e.target.value)}
+            // A link pasted over the last search replaces it; into text still being written it goes at the caret
+            onPaste={e => { if (typed && typed === names.searched && surelyLink(e.clipboardData.getData('text'))) e.currentTarget.select() }} />
           <button className="btn-primary" type="submit" disabled={adding || running}>
             {adding ? 'Adding…' : typed && !readsAsLink(typed) ? 'Search' : 'Add'}</button>
         </div>

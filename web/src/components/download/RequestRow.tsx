@@ -64,7 +64,7 @@ export default function RequestRow({ view: v, whyOpen, onAction, onChoose, playe
   // A lossy fallback keeps its amber tag on the rail instead: that one is a problem, not a fact
   const formatLine = v.fallback ? null : v.formatLabel
   return (
-    <div className={cls}>
+    <div className={cls} data-row={v.id}>
       <div className="row-main">
         <Artwork url={v.artworkUrl} rejected={v.rejected} />
         <div className="row-text">

@@ -16,7 +16,7 @@ const answer = (results: SearchResult[], over: Partial<SearchAnswer> = {}): Sear
 function Page({ add, onTaken = () => undefined, onSettings }: { add?: (u: string) => Promise<string>; onTaken?: (t: boolean) => void; onSettings?: () => void }) {
   const names = useNameSearch(add ?? (async () => 'Queued 1 of 1'))
   return <><PasteBar names={names} />
-    {names.open ? <SearchPanel names={names} onSettings={onSettings} onTaken={t => { names.taken(t); onTaken(t) }} /> : <p>the list</p>}</>
+    {names.open ? <SearchPanel names={names} onSettings={onSettings} onTaken={(t, late) => { names.taken(t, late); onTaken(t) }} /> : <p>the list</p>}</>
 }
 const box = () => screen.getByLabelText(LABEL) as HTMLInputElement
 const type = (text: string) => fireEvent.change(box(), { target: { value: text } })
@@ -198,4 +198,135 @@ it('closes only the form on Escape, and the results on the next one', async () =
   expect(screen.getByRole('region', { name: 'Search results' })).toBeInTheDocument()
   fireEvent.keyDown(window, { key: 'Escape' })
   expect(screen.getByText('the list')).toBeInTheDocument()
+})
+
+describe('an answer that arrives late touches only what belongs to it', () => {
+  it('leaves a link typed while the file was being added', async () => {
+    const slow = later<{ status: 'added'; request_id: number }>()
+    vi.spyOn(api, 'pickResult').mockReturnValue(slow.promise)
+    await show(answer([result(1)]))
+    fireEvent.click(openForm().getByRole('button', { name: 'Download' }))
+    type('https://youtu.be/x')
+    await act(async () => slow.resolve({ status: 'added', request_id: 7 }))
+    expect(screen.getByText('the list')).toBeInTheDocument()
+    expect(box().value).toBe('https://youtu.be/x')
+  })
+
+  it('a link that was added closes no results and wipes no name', async () => {
+    const slow = later<string>()
+    await show(answer([result(1)]), { add: () => slow.promise })
+    type('https://youtu.be/x'); enter()
+    const form = openForm()
+    fireEvent.change(form.getByLabelText('Title'), { target: { value: 'My title' } })
+    await act(async () => slow.resolve('Queued 1 of 1'))
+    expect(screen.getByText('Queued 1 of 1')).toBeInTheDocument()
+    expect(form.getByLabelText('Title')).toHaveValue('My title')
+    expect(box().value).toBe('')
+  })
+
+  it('a link that was added leaves a search that is running', async () => {
+    const link = later<string>(), search = later<SearchAnswer>()
+    vi.spyOn(api, 'search').mockReturnValue(search.promise)
+    let again!: (q: string) => void
+    function WithSearch() {
+      const names = useNameSearch(() => link.promise)
+      again = names.search
+      return <><PasteBar names={names} />{names.open && <SearchPanel names={names} onTaken={names.taken} />}</>
+    }
+    render(<WithSearch />)
+    type('https://youtu.be/x'); enter()
+    act(() => again('marble owl'))                     // "Search again" on a row
+    expect(box().value).toBe('https://youtu.be/x')
+    await act(async () => link.resolve('Queued 1 of 1'))
+    await act(async () => search.resolve(answer([result(1)])))
+    expect(screen.getByText('Marble Owl - Slow Harbour 1')).toBeInTheDocument()
+  })
+
+  it('a link that was added still replaces a message with nothing to lose', async () => {
+    await show(answer([]))
+    type('https://youtu.be/x'); enter()
+    expect(await screen.findByText('the list')).toBeInTheDocument()
+  })
+
+  it('a file that was added leaves a newer search and its text', async () => {
+    const pick = later<{ status: 'added'; request_id: number }>(), second = later<SearchAnswer>()
+    vi.spyOn(api, 'pickResult').mockReturnValue(pick.promise)
+    await show(answer([result(1)]))
+    fireEvent.click(openForm().getByRole('button', { name: 'Download' }))
+    vi.spyOn(api, 'search').mockReturnValue(second.promise)
+    type('second'); enter()
+    await act(async () => pick.resolve({ status: 'added', request_id: 7 }))
+    expect(box().value).toBe('second')
+    expect(screen.getByText('Added to your downloads.')).toBeInTheDocument()
+    expect(api.cancelSearch).not.toHaveBeenCalled()
+    await act(async () => second.resolve(answer([result(2)])))
+    expect(screen.getByText('Marble Owl - Slow Harbour 2')).toBeInTheDocument()
+  })
+
+  it('a file that was added leaves the name being typed for another one', async () => {
+    const pick = later<{ status: 'added'; request_id: number }>()
+    vi.spyOn(api, 'pickResult').mockReturnValue(pick.promise)
+    await show(answer([result(1), result(2)]))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Get this/ })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Get this/ })[1])
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'My title' } })
+    await act(async () => pick.resolve({ status: 'added', request_id: 7 }))
+    expect(screen.getByLabelText('Title')).toHaveValue('My title')
+  })
+
+  it('a refused link takes neither the focus nor the newer text', async () => {
+    let refuse!: (e: Error) => void
+    render(<Page add={() => new Promise((_, no) => { refuse = no })} />)
+    type('https://soundcloud.com/a/b'); enter()
+    box().focus(); type('marble owl'); box().setSelectionRange(10, 10)
+    await act(async () => refuse(new ApiError(400, 'No.')))
+    expect(screen.getByText('No.')).toBeInTheDocument()
+    expect(box().selectionStart).toBe(10)
+  })
+})
+
+it('"Try again" keeps what was typed in the box meanwhile', async () => {
+  vi.spyOn(api, 'search').mockRejectedValue(new ApiError(503, 'Not connected.'))
+  render(<Page />)
+  type('marble owl'); enter()
+  await screen.findByText('Not connected.')
+  type('https://youtu.be/x')
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByText('Not connected.')).toBeInTheDocument()
+  expect(box().value).toBe('https://youtu.be/x')
+})
+
+describe('the focus after a button that goes away', () => {
+  const press = (name: string) => { const b = screen.getByRole('button', { name }); b.focus(); fireEvent.click(b) }
+  it('is in the box after Cancel, Close and Try again', async () => {
+    vi.spyOn(api, 'search').mockReturnValue(new Promise(() => undefined))
+    render(<Page />)
+    type('marble owl'); enter()
+    press('Cancel')
+    expect(box()).toHaveFocus()
+    vi.spyOn(api, 'search').mockRejectedValue(new ApiError(503, 'Not connected.'))
+    box().blur(); enter()
+    await screen.findByText('Not connected.')
+    press('Try again')
+    await waitFor(() => expect(box()).toHaveFocus())
+    press('Close')
+    expect(box()).toHaveFocus()
+  })
+  it('is in the box after closing the results', async () => {
+    await show(answer([result(1)]))
+    press('Close')
+    expect(box()).toHaveFocus()
+  })
+})
+
+it('a link pasted over the last search replaces it, and other text is left alone', async () => {
+  await show(answer([result(1)]))
+  const paste = (text: string) => fireEvent.paste(box(), { clipboardData: { getData: () => text } })
+  const selected = () => [box().selectionStart, box().selectionEnd]
+  box().setSelectionRange(6, 6)
+  paste('extended'); expect(selected()).toEqual([6, 6])
+  paste('https://youtu.be/x'); expect(selected()).toEqual([0, 'marble owl slow harbour'.length])
+  type('marble owl two'); box().setSelectionRange(6, 6)
+  paste('https://youtu.be/x'); expect(selected()).toEqual([6, 6])       // not searched for: still being written
 })

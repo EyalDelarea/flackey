@@ -303,10 +303,12 @@ export default function DownloadPage({ live, onReport, watching, names: kept, on
   // The list goes while a search is open, and the button that would stop a clip goes with it.
   const searching = names.open != null
   useEffect(() => { if (searching) stop() }, [searching])
-  const onTaken = (alreadyThere: boolean) => {
-    names.taken(alreadyThere)
-    setView('active'); setFilter('all')
-    document.getElementById('download-link')?.focus()
+  const onTaken = (alreadyThere: boolean, late?: boolean) => {
+    names.taken(alreadyThere, late)
+    if (!late) {
+      setView('active'); setFilter('all')
+      document.getElementById('download-link')?.focus()
+    }
     void refreshAfter()
   }
   // How long each held file has been played. The server is told at once, so the answer outlives this page,
@@ -332,9 +334,32 @@ export default function DownloadPage({ live, onReport, watching, names: kept, on
   const discardPick = async (id: number) => {
     const held = live.bundles.get(id)?.picked?.held
     if (!held) return
-    await api.discardHeld(id, held.rejection_id)
-    await refreshAfter()
+    // Refused because the file is gone, the row has to become one that can be removed
+    try { await api.discardHeld(id, held.rejection_id) } finally { await refreshAfter() }
   }
+  // Keep and Discard take their own button away, and the focus with it. It goes on to the file that asks
+  // next: the same one after a new warning, else the next one down, else the tab.
+  const decided = useRef<{ next: number[]; from: Element } | null>(null)
+  const decide = (id: number, act: (id: number) => Promise<void>) => {
+    stop()
+    const from = document.activeElement
+    const ids = groups.flatMap(g => g.rows).filter(r => r.samples?.pick).map(r => r.id)
+    const at = ids.indexOf(id)
+    decided.current = from?.closest('.row.hold') ? { from, next: [id, ...ids.slice(at + 1), ...ids.slice(0, at)] } : null
+    once(`accept:${id}`, () => act(id))
+  }
+  useEffect(() => {
+    const was = decided.current
+    if (!was) return
+    const at = document.activeElement
+    if (at === was.from) return                          // no answer yet, or refused and nothing changed
+    decided.current = null
+    if (at !== document.body || was.from.isConnected) return      // the person moved it
+    const row = was.next.map(id => document.querySelector(`.row.hold[data-row="${id}"]`)).find(r => r != null)
+    const plays = row?.querySelectorAll<HTMLButtonElement>('.compare .play')
+    const to = plays?.[plays.length - 1] ?? document.getElementById(`download-tab-${view}`)
+    to?.focus()
+  })
   const onAction = (kind: RowAction['kind'], id: number, path?: string) => {
     if (kind === 'why') setWhyOpen(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
     else if (kind === 'reveal' && path) run(api.reveal(path))
@@ -348,8 +373,8 @@ export default function DownloadPage({ live, onReport, watching, names: kept, on
     // is about to be redrawn as a finished track with no player on it at all.
     else if (kind === 'accept') { stop(); once(`accept:${id}`, () => api.accept(id).then(refreshAfter)) }
     else if (kind === 'keepHeld') { stop(); once(`keepHeld:${id}`, () => api.keepHeld(id).then(refreshAfter)) }
-    else if (kind === 'keepPick') { stop(); once(`accept:${id}`, () => keepPick(id)) }
-    else if (kind === 'discardPick') { stop(); once(`accept:${id}`, () => discardPick(id)) }
+    else if (kind === 'keepPick') decide(id, keepPick)
+    else if (kind === 'discardPick') decide(id, discardPick)
     else if (kind === 'searchAgain') { const b = live.bundles.get(id); if (b) names.search(searchTextOf(b)) }
     else if (kind === 'cancel') once(`cancel:${id}`, () => api.cancel(id))
     else if (kind === 'report') onReport?.(id)

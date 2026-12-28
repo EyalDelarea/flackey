@@ -579,11 +579,15 @@ button.sidebar-footer:hover { background: color-mix(in srgb, var(--selection) 50
    on Genre and Label with it. */
 .thead > :nth-child(n+3), .trow > :nth-child(n+3) { text-align: center; }
 .thead > :last-child, .trow > :last-child { text-align: right; }
-.trow { height: 44px; font-size: 12px; color: var(--secondary); }
+.trow { min-height: 44px; font-size: 12px; color: var(--secondary); }
 .trow:nth-child(even of .trow) { background: var(--alt); }
 .trow .cell { min-width: 0; }
 .trow .t { color: var(--text); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trow .v { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* What a badge says is the point of it, so it wraps; the row grows with it */
+.trow.badged { padding-top: 5px; padding-bottom: 5px; }
+.trow.badged .v { white-space: normal; }
+.trow .trust-badge { margin-left: 0; }
 .trow .kbps { display: inline-flex; justify-content: center; align-items: center; gap: 4px; color: var(--text); }
 .trow .fmt { font-variant-numeric: tabular-nums; font-size: 11px; letter-spacing: .02em; }
 .trow .kbps svg { color: var(--green); }
@@ -615,6 +619,12 @@ button.sidebar-footer:hover { background: color-mix(in srgb, var(--selection) 50
   .thead .col-optional, .trow .col-optional { display: none; }
   .compact-meta { display: block; margin-top: 1px; color: var(--tertiary); }
   .trow { height: auto; min-height: 44px; padding: 6px 10px; }
+  /* The badge gets the width of the row, under the columns: the track's own column is too narrow for it */
+  .trow.badged .cell { display: contents; }
+  .trow.badged > :first-child { grid-area: 1 / 1; }
+  .trow.badged .t { grid-area: 1 / 2; min-width: 0; }
+  .trow.badged .kbps { grid-area: 1 / 3; } .trow.badged .fmt { grid-area: 1 / 4; } .trow.badged .reveal { grid-area: 1 / 5; }
+  .trow.badged .v { grid-column: 2 / -1; margin-top: -8px; }
   .trow .reveal { flex-wrap: wrap; justify-content: flex-end; }
   .trow .reveal .btn-secondary { padding: 0 7px; font-size: 11px; }
 }
@@ -1130,6 +1140,8 @@ button.sidebar-footer:hover { background: color-mix(in srgb, var(--selection) 50
 .pick-act { display: flex; align-items: center; gap: 14px; }
 .pick-note { flex: 1; font-size: 12px; line-height: 1.35; color: var(--text); }
 .pick-note.error { color: var(--red); }
+/* The house blue is 3.6:1 on an open dark row */
+@media (prefers-color-scheme: dark) { .search-panel { --link-text: #409CFF; } }
 .pick-hidden { font-size: 11.5px; color: var(--secondary); padding: 0 2px; }
 .search-panel .btn-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 .picks .up-more:focus-visible { outline-offset: -3px; }
