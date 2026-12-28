@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .export import write_playlist
-from .identify import classify, interpretations, parse_version
+from .identify import UnsupportedLink, classify, interpretations, parse_version, unsupported_link
 from .library import find_extended, present
 from .models import Query, RequestKind, RequestState
 from .spotify import (
@@ -22,6 +22,17 @@ from .youtube import YouTubeEntry, YouTubeError, fetch_youtube
 
 log = logging.getLogger(__name__)
 NOT_A_LINK = "Paste a YouTube, YouTube Music, or Spotify link."
+# A link of a kind Flackey does not read. One message per kind, so each can be reworded on its own.
+UNSUPPORTED = {
+    UnsupportedLink.SOUNDCLOUD_TRACK: "SoundCloud links aren't supported. Paste the same track from YouTube or Spotify.",
+    UnsupportedLink.SOUNDCLOUD_PLAYLIST:
+        "SoundCloud playlists aren't supported. Paste the same playlist from YouTube or Spotify.",
+    UnsupportedLink.SOUNDCLOUD:
+        "SoundCloud links aren't supported. Paste the same track or playlist from YouTube or Spotify.",
+    UnsupportedLink.NO_SCHEME: "Paste the whole link, starting with https://.",
+    UnsupportedLink.OTHER:
+        "That link isn't supported. Paste a track or playlist link from YouTube, YouTube Music, or Spotify.",
+}
 YT_FAIL = "Could not read that link. yt-dlp may need an update."
 SPOTIFY_FAIL = "Could not read that Spotify link."
 # A link that never got as far as YouTube or Spotify says nothing about yt-dlp or the link: the fix is
@@ -156,7 +167,8 @@ class Inbox:
     async def submit(self, text: str) -> Submission:
         kind, url = classify(text)
         if kind == RequestKind.TEXT or url is None:
-            raise BadLink(NOT_A_LINK)
+            link = unsupported_link(text)
+            raise BadLink(NOT_A_LINK if link is None else UNSUPPORTED[link])
         if kind == RequestKind.SPOTIFY_TRACK:
             try:
                 track = await self.spotify_track(url)
