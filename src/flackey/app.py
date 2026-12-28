@@ -275,13 +275,16 @@ async def connect_telegram(client, on_unreachable: Callable[[str], None] = lambd
     return None
 
 
-async def close_streams_on_exit(server, bus: EventBus, poll_s: float = 0.2) -> None:
+async def close_streams_on_exit(server, bus: EventBus, poll_s: float = 0.2,
+                                also: Callable[[], object] = lambda: None) -> None:
     """uvicorn's Ctrl-C handler only flips `should_exit`; its shutdown then awaits Server.wait_closed(), which
     on Python 3.12 waits for every open connection -- and the page's SSE stream never ends on its own. Closing
-    the bus ends the streams, so the connections close and the shutdown completes."""
+    the bus ends the streams, so the connections close and the shutdown completes. `also` ends whatever else
+    holds a connection open: a typed search runs for up to a minute."""
     while not server.should_exit:
         await asyncio.sleep(poll_s)
     bus.close()
+    also()
 
 
 async def run_until_server_stops(serve: Coroutine, *loops: Coroutine) -> None:
@@ -721,7 +724,8 @@ async def _run_app(settings: Settings, handle: ServerHandle) -> None:
             start_sidecar(slskd_process),
             supervise_worker(worker, status),
             link.supervise(),
-            close_streams_on_exit(server, bus),
+            close_streams_on_exit(server, bus, also=api.state.name_search.cancel),
+            api.state.name_search.remove_leftovers(),
             watch_telegram_session(login, status),
             sharing.run_forever(),
             run_usage_sender(tel),
@@ -729,6 +733,7 @@ async def _run_app(settings: Settings, handle: ServerHandle) -> None:
     finally:
         server.should_exit = True
         end_usage(tel)
+        await api.state.name_search.close()     # while the sidecar that keeps the search still runs
         await sharing.release()       # give the port back before the sidecar that used it goes away
         if link.process is not None:      # the link owns the handle after adopt(); it may have replaced it
             await link.process.stop()

@@ -9,12 +9,13 @@ import re
 import sys
 import time
 import unicodedata
+from collections import deque
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 
@@ -23,6 +24,7 @@ from .lossless import (
     LosslessError,
     LosslessUnavailable,
     RawSink,
+    SearchRejected,
     SlowRule,
     TooSlow,
     TransferProgress,
@@ -32,6 +34,18 @@ log = logging.getLogger(__name__)
 SEARCH_IDLE_MS = 5000       # slskd's own "no new responses for this long" timeout; milliseconds
 RESPONSE_LIMIT = 100
 SEARCH_POLL_S = 0.5
+# A typed search (`SoulseekProvider.search_typed`): how long it may be refused because another search is
+# being created, how long a stopped or completed one may take to hand over its answers, and how many polls
+# a cancelled one gets to end before its record is deleted.
+TYPED_START_S = 5.0
+SETTLE_S = 2.0
+STOP_POLLS = 12
+# Typed searches that may go ahead of a waiting background one before it gets its turn.
+MAX_TYPED_IN_A_ROW = 3
+# How a typed search is recognised in slskd's database, where a crash or a hurried quit can leave one: its
+# id starts with this fixed tag, which no id slskd or another client makes up will, then this run's own part.
+TYPED_TAG = "f1ac6e795ea2"
+TYPED_RUN = uuid4().hex[:8]
 # slskd's transfer states while nothing has been sent yet and the peer has not refused. "Requested" is the
 # moment before the peer answers; the two "Queued" states are its answer -- we are in a line, behind however
 # many other people the peer is serving (127, 360 and 1866 deep on the goa FLACs this was written for).
@@ -50,6 +64,10 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # Whether the disk slskd writes to treats two names that differ only in case (and, on APFS, Unicode normal
 # form) as one file: the defaults on macOS and Windows.
 CASE_INSENSITIVE_DISK = sys.platform in ("darwin", "win32")
+
+
+def typed_search_id() -> str:
+    return str(UUID(TYPED_TAG + TYPED_RUN + uuid4().hex[:12]))
 
 
 def is_queued(state: str) -> bool:
@@ -151,15 +169,18 @@ class SlskdClient:
             raise LosslessUnavailable(f"slskd http {r.status_code}", "http_other")
         return r.json()
 
-    async def start_search(self, text: str, *, deadline: float) -> str:
+    async def start_search(self, text: str, *, deadline: float, sid: str | None = None) -> str:
+        """`sid` names the search ourselves, so one abandoned before slskd answered can still be removed."""
         body = {"searchText": text, "searchTimeout": SEARCH_IDLE_MS, "responseLimit": RESPONSE_LIMIT}
+        if sid is not None:
+            body["id"] = sid
         while True:
             r = await self._call("POST", "/searches", json=body)
             if r.status_code == 429 and self.clock() < deadline:
                 await self.sleep(1)      # another search is being created; the wait shares the search budget
                 continue
             if r.status_code >= 400:
-                raise LosslessError(f"search rejected: http {r.status_code}", "no_pick")
+                raise SearchRejected(r.status_code)
             return r.json()["id"]
 
     async def search_state(self, sid: str) -> dict:
@@ -168,11 +189,25 @@ class SlskdClient:
     async def search_responses(self, sid: str) -> list[dict]:
         return (await self._call("GET", f"/searches/{sid}/responses")).json()
 
-    async def delete_search(self, sid: str) -> None:
+    async def stop_search(self, sid: str) -> bool:
+        """End a running search; its answers so far are kept. False when slskd knows no such search."""
+        return (await self._call("PUT", f"/searches/{sid}")).status_code < 400
+
+    async def searches(self) -> list[dict]:
+        """Every search slskd keeps, without its answers."""
+        r = await self._call("GET", "/searches")
+        if r.status_code >= 400:
+            raise LosslessError(f"searches refused: http {r.status_code}", "no_pick")
+        return r.json()
+
+    async def delete_search(self, sid: str) -> bool:
+        """Whether the search is gone afterwards; one slskd does not know counts."""
         try:
-            await self._call("DELETE", f"/searches/{sid}")
+            r = await self._call("DELETE", f"/searches/{sid}")
         except LosslessError:
             log.debug("could not delete search %s", sid)
+            return False
+        return r.status_code < 400 or r.status_code == 404
 
     async def enqueue(self, username: str, filename: str, size: int) -> None:
         r = await self._call("POST", f"/transfers/downloads/{quote(username, safe='')}",
@@ -231,6 +266,17 @@ def parse_response(resp: dict) -> list[LosslessFile]:
             bit_depth=f.get("bitDepth"), has_free_slot=bool(resp.get("hasFreeUploadSlot")),
             upload_speed_bps=int(resp.get("uploadSpeed") or 0), queue_length=int(resp.get("queueLength") or 0)))
     return out
+
+
+def _files_of(responses: list[dict]) -> list[LosslessFile]:
+    """Every peer's files, up to MAX_SEARCH_FILES."""
+    files: list[LosslessFile] = []
+    for r in responses:
+        files += parse_response(r)[:MAX_SEARCH_FILES - len(files)]
+        if len(files) == MAX_SEARCH_FILES:
+            log.debug("kept the first %d files of the search's answers", MAX_SEARCH_FILES)
+            break
+    return files
 
 
 # What slskd 0.26.0 replaces with `_` in each path segment when it runs on Windows
@@ -314,6 +360,61 @@ class _PathWaiters:
     n: int = 0
 
 
+def _settled(state: dict) -> bool:
+    """Completed, with its answers saved: slskd writes the state a moment before them, and `endedAt` with
+    them (SearchService.StartAsync in slskd 0.26.0)."""
+    return "Completed" in state.get("state", "") and bool(state.get("endedAt"))
+
+
+class SearchLane:
+    """One search at a time, in the order asked, except that a search a person typed goes ahead of waiting
+    background ones -- up to MAX_TYPED_IN_A_ROW of them while a background one waits, then it has its turn.
+    The search that is running is never interrupted for another."""
+
+    def __init__(self) -> None:
+        self._busy = False
+        self._typed: deque[asyncio.Future] = deque()
+        self._background: deque[asyncio.Future] = deque()
+        self._typed_in_a_row = 0
+
+    @asynccontextmanager
+    async def turn(self, *, typed: bool = False) -> AsyncIterator[None]:
+        await self._acquire(self._typed if typed else self._background)
+        try:
+            yield
+        finally:
+            self._release()
+
+    async def _acquire(self, queue: deque[asyncio.Future]) -> None:
+        if not self._busy:
+            self._busy = True
+            return
+        turn = asyncio.get_running_loop().create_future()
+        queue.append(turn)
+        try:
+            await turn
+        except asyncio.CancelledError:
+            if turn.done() and not turn.cancelled():
+                self._release()             # handed the lane in the same moment it was cancelled: pass it on
+            elif turn in queue:
+                queue.remove(turn)
+            raise
+
+    def _release(self) -> None:
+        for queue in (self._typed, self._background):
+            while queue and queue[0].done():        # cancelled, and its task has not run yet to say so
+                queue.popleft()
+        if self._typed and not (self._background and self._typed_in_a_row >= MAX_TYPED_IN_A_ROW):
+            self._typed_in_a_row = self._typed_in_a_row + 1 if self._background else 0
+            self._typed.popleft().set_result(None)
+        elif self._background:
+            self._typed_in_a_row = 0
+            self._background.popleft().set_result(None)
+        else:
+            self._typed_in_a_row = 0
+            self._busy = False
+
+
 class SoulseekProvider:
     name = "soulseek"
 
@@ -324,7 +425,9 @@ class SoulseekProvider:
         # client retries on 429, but with the whole queue searching at once that turns into every request
         # spending its search budget on retries instead of on the search. One at a time, each with its
         # full budget, is both kinder to the sidecar and faster in the end.
-        self._searching = asyncio.Lock()
+        self._lane = SearchLane()
+        # Typed searches being removed from slskd after their turn; held so the tasks are not collected.
+        self._discards: set[asyncio.Task] = set()
         # One lock per derived download path. Two peers can offer the same folder and file name, and slskd
         # writes both to the same place; whoever gets there first owns the path from the pre-clean until
         # the file has been moved out. Without this, one download's pre-clean would delete another's
@@ -367,7 +470,7 @@ class SoulseekProvider:
                 self._paths.pop(key, None)
 
     async def search(self, text: str, *, wait_s: float, on_raw: RawSink | None = None) -> list[LosslessFile]:
-        async with self._searching:
+        async with self._lane.turn():
             return await self._search_held(text, wait_s=wait_s, on_raw=on_raw)
 
     async def _search_held(self, text: str, *, wait_s: float, on_raw: RawSink | None = None) -> list[LosslessFile]:
@@ -387,13 +490,88 @@ class SoulseekProvider:
                 on_raw("responses", responses)
         finally:
             await self.client.delete_search(sid)
-        files: list[LosslessFile] = []
-        for r in responses:
-            files += parse_response(r)[:MAX_SEARCH_FILES - len(files)]
-            if len(files) == MAX_SEARCH_FILES:
-                log.debug("kept the first %d files of the search's answers", MAX_SEARCH_FILES)
-                break
-        return files
+        return _files_of(responses)
+
+    async def search_typed(self, text: str, *, wait_s: float) -> list[LosslessFile]:
+        """A search a person is waiting for: next in the lane, and safe to cancel at any point. Cancelled, it
+        gives up the lane at once and is stopped and deleted in slskd behind the caller's back. At `wait_s`
+        it is stopped rather than abandoned, because slskd hands over the answers only of an ended search."""
+        async with self._lane.turn(typed=True):
+            sid, created, ended = typed_search_id(), True, False      # created, unless slskd says otherwise
+            try:
+                await self.client.start_search(text, deadline=self.clock() + TYPED_START_S, sid=sid)
+                if not await self._settle(sid, wait_s):
+                    await self.client.stop_search(sid)
+                    await self._settle(sid, SETTLE_S)
+                responses = await self.client.search_responses(sid)
+                ended = True
+            except SearchRejected as e:
+                created = e.status != 429
+                raise
+            finally:
+                if created:
+                    self._start_discard(sid, stop=not ended)
+        return _files_of(responses)
+
+    def _start_discard(self, sid: str, *, stop: bool) -> None:
+        task = asyncio.create_task(self._discard(sid, stop=stop))
+        self._discards.add(task)
+        task.add_done_callback(self._discards.discard)
+
+    async def finish_searches(self, timeout_s: float) -> None:
+        """For quitting: let the typed searches still being removed go, for at most `timeout_s`. One that
+        takes longer is left to the next start (`remove_old_typed_searches`)."""
+        if not self._discards:
+            return
+        _, late = await asyncio.wait(set(self._discards), timeout=timeout_s)
+        for task in late:
+            task.cancel()
+        await asyncio.gather(*late, return_exceptions=True)
+
+    async def remove_old_typed_searches(self) -> int:
+        """Remove the typed searches an earlier run left in slskd, never this run's nor anybody else's."""
+        ids = [str(s.get("id") or "") for s in await self.client.searches()]
+        old = [i for i in ids if (h := i.replace("-", "").lower()).startswith(TYPED_TAG)
+               and not h.startswith(TYPED_TAG + TYPED_RUN)]
+        for sid in old:
+            self._start_discard(sid, stop=True)
+        return len(old)
+
+    async def _settle(self, sid: str, wait_s: float) -> bool:
+        """Whether the search ended, answers and all, within `wait_s`."""
+        deadline, completed = self.clock() + wait_s, False
+        while True:
+            state = await self.client.search_state(sid)
+            if _settled(state):
+                return True
+            if not completed and "Completed" in state.get("state", ""):
+                completed, deadline = True, min(deadline, self.clock() + SETTLE_S)
+            if self.clock() >= deadline:
+                return completed
+            await self.sleep(SEARCH_POLL_S)
+
+    async def _discard(self, sid: str, *, stop: bool) -> None:
+        """Remove a typed search from slskd. One that may still run is stopped and seen to end first: slskd
+        writes to its record as it ends. One cancelled while it was being created may not exist yet, so
+        "no such search" is asked again too. Whatever stopping it says, the delete is tried, twice."""
+        failed = 0
+        for i in range(STOP_POLLS if stop else 0):
+            try:
+                if await self.client.stop_search(sid) and _settled(await self.client.search_state(sid)):
+                    break
+            except Exception as e:      # noqa: BLE001 -- nobody waits for this; the type alone, never any text
+                log.debug("could not stop search %s: %s", sid, type(e).__name__)
+                failed += 1
+                if failed == 2:
+                    break
+            await self.sleep(min(SEARCH_POLL_S, 0.1 * (i + 1)))      # usually ended by the second look
+        for _ in range(2):
+            try:
+                if await self.client.delete_search(sid):
+                    return
+            except Exception as e:      # noqa: BLE001 -- as above
+                log.debug("could not remove search %s: %s", sid, type(e).__name__)
+            await self.sleep(SEARCH_POLL_S)
 
     async def _find(self, file: LosslessFile) -> dict | None:
         for t in await self.client.downloads(file.username):

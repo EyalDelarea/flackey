@@ -19,6 +19,7 @@ from ..events import EventBus, Status
 from ..fingerprint import fpcalc_available
 from ..inbox import Inbox
 from ..models import Verdict
+from ..name_search import NameSearch
 from ..store import Store
 from ..telegram import TelegramLogin
 from ..worker import Worker, format_line
@@ -146,7 +147,7 @@ def create_app(store: Store, worker: Worker, inbox: Inbox, settings: Settings, u
     its own, which nothing outside this process can then know. It is kept on `app.state.api_token` for
     the code that started the server, and is never part of any response."""
     # here, not at module top: the routers import `Bundles` from this module
-    from . import library, lossless, pick, report, requests, stream, telegram, update
+    from . import library, lossless, pick, report, requests, search, stream, telegram, update
     from . import sharing as sharing_web  # aliased: `sharing` here is the service, not the module
     from . import telemetry as telemetry_web
 
@@ -236,6 +237,9 @@ def create_app(store: Store, worker: Worker, inbox: Inbox, settings: Settings, u
     app.include_router(pick.router((lambda: picker) if picker is not None
                                    else find_picker or pick.native_picker))
     app.include_router(lossless.router(store, worker))
+    # On `app.state` for the code that will fetch a picked file: it turns a result's `ref` back into the file.
+    app.state.name_search = NameSearch(store, lambda: getattr(worker, "providers", []))
+    app.include_router(search.router(app.state.name_search))
     app.include_router(sharing_web.router(sharing))
     app.include_router(update.router(status, settings, quit_app=quit_app))
     app.include_router(telemetry_web.router())

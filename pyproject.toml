@@ -71,7 +71,7 @@ layers = [
   "selfupdate",
   "soulseek_link : sharing",
   "worker : events : inbox : sweep : replay : tag_dryrun : verify_report",
-  "attempts : reference : tag_lookup : trust",
+  "attempts : name_search : reference : tag_lookup : trust",
   "library : export : tag : verify : store : catalog : deezer : youtube : spotify : source : telegram : convert : fingerprint",
   "evidence",
   "lossless",

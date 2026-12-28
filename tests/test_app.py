@@ -75,11 +75,13 @@ async def test_streams_close_once_the_server_is_told_to_exit():
 
     server, bus = FakeServer(), EventBus()
     q = bus.subscribe()
-    task = asyncio.create_task(close_streams_on_exit(server, bus, poll_s=0.01))
+    stopped = []
+    task = asyncio.create_task(close_streams_on_exit(server, bus, poll_s=0.01, also=lambda: stopped.append(1)))
     await asyncio.sleep(0.03)
-    assert q.empty()
+    assert q.empty() and not stopped
     server.should_exit = True
     await asyncio.wait_for(task, 1.0)
+    assert stopped
     assert q.get_nowait() is None
 
 

@@ -23,6 +23,7 @@ import atexit
 import ctypes
 import logging
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -338,17 +339,26 @@ def rotate_log(path: Path, max_bytes: int = LOG_ROTATE_BYTES) -> None:
         pass
 
 
-def log_tail(path: Path, lines: int = _LOG_TAIL_LINES) -> str:
+# slskd logs what was searched for in several wordings ("Search for '...' completed with 3 responses",
+# "Failed to search for ... (123)"), so any line about a search is taken to quote one.
+_SEARCH_LINE = re.compile(r"search", re.IGNORECASE)
+
+
+def log_tail(path: Path, lines: int = _LOG_TAIL_LINES, start: int = 0) -> str:
     """The last few lines of slskd's own log, for our log when it dies on start: slskd.log is where it
-    says why, and the owner never looks there."""
+    says why, and the owner never looks there. What somebody searched for stays out of our log: lines
+    about a search are left out, and nothing before byte `start` is read. Given the size the log had when
+    slskd was started, that leaves out every earlier run, whatever its wording: one that quits on start has
+    searched for nothing."""
     try:
         with path.open("rb") as f:
             f.seek(0, os.SEEK_END)
-            f.seek(max(0, f.tell() - 16384))
+            f.seek(max(start, f.tell() - 16384))
             text = f.read().decode("utf-8", "replace")
     except OSError:
         return ""
-    return "\n".join(text.splitlines()[-lines:])
+    kept = [line for line in text.splitlines() if not _SEARCH_LINE.search(line)]
+    return "\n".join(kept[-lines:])
 
 
 class SlskdProcess:
@@ -438,6 +448,7 @@ class SlskdProcess:
         log_path = self._data_dir / LOG_FILE_NAME
         rotate_log(log_path)
         log_file = log_path.open("ab")
+        log_start = os.fstat(log_file.fileno()).st_size
         try:
             self._proc = await asyncio.create_subprocess_exec(
                 str(binary_path(self._data_dir)),
@@ -459,7 +470,7 @@ class SlskdProcess:
             # Never leave an orphan behind: if it didn't come up healthy, tear it down before raising.
             await self.stop()
             if exit_code is not None:
-                tail = log_tail(log_path)
+                tail = log_tail(log_path, start=log_start)
                 log.warning("slskd quit on start with exit code %s; the end of %s:\n%s", exit_code,
                             log_path.name, tail or "(empty)")
                 raise SlskdExited(f"slskd quit on start (exit code {exit_code}); another program may be "
