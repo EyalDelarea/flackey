@@ -181,6 +181,8 @@ def _diagnosis(rec: FailureRecord) -> str:
         rj = rec.rejections[-1] if rec.rejections else None
         if rj is None:
             return f"Rejected: {r.error_message or 'no rejection was recorded'}"
+        if rj.kind == "different_recording" and "couldn't be confirmed" in rj.reason:
+            return f"Rejected: {rj.reason}"          # a picked file with a score too low to call either way
         if rj.kind == "different_recording":
             why = re.sub(r"^a different recording:?\s*", "", rj.reason)
             return f"Rejected: a different recording ({why})" if why else "Rejected: a different recording"

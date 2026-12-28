@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from rapidfuzz import fuzz
 
 from .identify import parse_version
-from .models import Candidate, CatalogTrack, Query, norm
+from .models import Candidate, CatalogTrack, Query, name_ratio
 from .version import Version, agrees, record_version, release_counts, says_remaster, split_version
 
 THRESHOLD = 80
@@ -31,9 +31,6 @@ class Decision:
     auto: bool
     chosen: Candidate | None
     reason: str
-
-
-_norm = norm
 
 
 def _is_original(v: str) -> bool:
@@ -74,7 +71,7 @@ def candidate_query(cand: Candidate) -> Query:
 
 
 def versions_agree(a: str | None, b: str | None) -> bool:
-    return fuzz.token_set_ratio(_norm(a), _norm(b)) >= 80
+    return name_ratio(a, b) >= 80
 
 
 def same_version(cand: Candidate, catalog: CatalogTrack, asked: str | None = None) -> bool:
@@ -121,12 +118,12 @@ def score_candidate(query: Query, cand: Candidate, catalog: CatalogTrack | None)
     if not ref_artist and not ref_title:
         ref_title = query.raw
         # token_sort: a candidate whose tokens are a subset of the query must not score 100
-        a = fuzz.token_sort_ratio(_norm(query.raw), _norm(f"{cand.artist} {cand.title}"))
+        a = name_ratio(query.raw, f"{cand.artist} {cand.title}", fuzz.token_sort_ratio)
         artist_pts = round(W_ARTIST * a / 100)
         title_pts = round(W_TITLE * a / 100)
     else:
-        artist_pts = round(W_ARTIST * fuzz.token_set_ratio(_norm(ref_artist), _norm(cand.artist)) / 100)
-        title_pts = round(W_TITLE * fuzz.token_set_ratio(_norm(ref_title), _norm(_candidate_title(cand))) / 100)
+        artist_pts = round(W_ARTIST * name_ratio(ref_artist, cand.artist) / 100)
+        title_pts = round(W_TITLE * name_ratio(ref_title, _candidate_title(cand)) / 100)
     version_pts = _version_points(query, cand)
     # the video's length is what was asked for; a wrongly matched stored record must not redefine it
     ref_dur = query.duration_s or (catalog.duration_s if catalog else None)
@@ -253,13 +250,26 @@ def same_length(a: float | None, b: float | None) -> bool:
     return not a or not b or abs(a - b) <= STRICT_LENGTH_S
 
 
-def same_credit(asked: str, main: str, others: list[str]) -> bool:
+def _bare(words: list[str]) -> list[str]:
+    """An artist's words without a "The" or "DJ" in front, which people leave out or add; never nothing."""
+    while len(words) > 1 and words[0] in ("the", "dj"):
+        words = words[1:]
+    return words
+
+
+def same_credit(asked: str, main: str, others: list[str], *, loose: bool = False) -> bool:
     """Whether everybody `asked` names is credited on a record by `main` with `others`, `main` among them. In any
-    order; nobody has to name every guest."""
+    order; nobody has to name every guest. `loose`: "Prodigy" is "The Prodigy" too, for a record that agrees in
+    everything else."""
     left = _words(asked)
     for i, name in enumerate([main, *sorted(others, key=len, reverse=True)]):
         words = _words(name)
         at = next((k for k in range(len(left) - len(words) + 1) if left[k:k + len(words)] == words), None)
+        if at is None and loose:
+            words = _bare(words)
+            at = next((k for k in range(len(left) - len(words) + 1) if left[k:k + len(words)] == words), None)
+        while loose and at and left[at - 1] in ("the", "dj"):
+            at, words = at - 1, [left[at - 1], *words]
         if at is not None and words:
             left[at:at + len(words)] = ["and"]
         elif i == 0:
