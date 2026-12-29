@@ -4,15 +4,17 @@ no Soulseek, no Deezer, no Telegram."""
 import asyncio
 import json
 import shutil
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from flackey.audiofile import tiny_flac_blocks
 from flackey.convert import ConvertError, to_format
 from flackey.fingerprint import FingerprintResult
 from flackey.models import RequestKind, RequestState
-from flackey.picked import held_pick
+from flackey.picked import held_pick, listening_copy
 from flackey.store import Store
 from flackey.tag import read_tags
 from flackey.web import Bundles
@@ -359,6 +361,109 @@ async def test_an_aiff_is_held_as_flac_so_every_window_can_play_it(env, tmp_path
     assert env.store.get_track(done.track_id).source_fmt == "aiff" and len(env.library()) == 1
 
 
+# -- a file the app's window can't play -------------------------------------------------------------------
+#
+# `ffmpeg -i a.mp3 b.flac`, the usual fake lossless file, writes blocks of 47 samples with ffmpeg 9.1, and the Mac
+# window (WebKit) won't decode them. Other versions may write ordinary blocks, so these tests ask for 47.
+
+def tiny_blocks(env, tmp_path, bits=16) -> Path:
+    made = tmp_path / "tiny.flac"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(env.good), "-sample_fmt", "s16" if bits == 16 else "s32",
+                    "-c:a", "flac", "-frame_size", "47", str(made)], check=True)
+    assert tiny_flac_blocks(made)
+    env.provider.audio["a"] = env.good = made
+    return made
+
+
+def samples(path: Path) -> bytes:
+    return subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-f", "s32le", "-"], capture_output=True,
+                          check=True).stdout
+
+
+@requires_ffmpeg
+@pytest.mark.parametrize("bits", [16, 24])
+async def test_a_file_the_window_cannot_play_gets_a_copy_to_listen_to(env, tmp_path, monkeypatch, bits):
+    original = tiny_blocks(env, tmp_path, bits).read_bytes()
+    r, held = await hold(env, FAKE)
+    copy = listening_copy(held.path)
+    assert held.path.read_bytes() == original and copy.parent == held.path.parent
+    assert not tiny_flac_blocks(copy) and samples(copy) == samples(held.path)
+    await listen(env, r, held)
+    checked = []
+    real = env.worker._compare_picked
+
+    def compare(path, reference):
+        checked.append(path.read_bytes())
+        return real(path, reference)
+
+    monkeypatch.setattr(env.worker, "_compare_picked", compare)
+    done = await env.worker.accept_rejection(r.id)
+    assert done.state == RequestState.DONE and checked == [original]           # never the copy
+    assert not list(env.settings.rejected_dir.iterdir())
+
+
+@requires_ffmpeg
+async def test_an_ordinary_file_gets_no_copy(env):
+    _, held = await hold(env, FAKE)
+    assert list(env.settings.rejected_dir.iterdir()) == [held.path]
+
+
+@requires_ffmpeg
+async def test_the_copy_goes_when_the_file_is_discarded(env, tmp_path):
+    tiny_blocks(env, tmp_path)
+    r, held = await hold(env)
+    beside = env.settings.rejected_dir / "req999-1.listen.flac"
+    beside.write_bytes(b"another file's")
+    await env.worker.discard_held_pick(r.id, held.rejection.id)
+    assert list(env.settings.rejected_dir.iterdir()) == [beside]
+
+
+@requires_ffmpeg
+async def test_a_copy_still_playing_when_the_file_is_kept_is_cleaned_up_later(env, tmp_path, monkeypatch):
+    tiny_blocks(env, tmp_path)
+    r, held = await hold(env)
+    await listen(env, r, held)
+    copy, real = listening_copy(held.path), Path.unlink
+
+    def busy(self, missing_ok=False):
+        if self == copy:
+            raise PermissionError("in use")
+        real(self, missing_ok=missing_ok)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "unlink", busy)
+        assert (await env.worker.accept_rejection(r.id)).state == RequestState.DONE
+    assert copy.exists()
+    env.worker._drop_decided()
+    assert not list(env.settings.rejected_dir.iterdir()) and len(env.library()) == 1
+
+
+@requires_ffmpeg
+@pytest.mark.parametrize("how", ["ffmpeg", "short", "place"])
+async def test_a_copy_that_cannot_be_made_is_said_plainly(env, tmp_path, monkeypatch, how):
+    tiny_blocks(env, tmp_path)
+    env.fp.result = MISMATCH
+    if how == "ffmpeg":
+        def fail(src):
+            raise ConvertError("disk full")
+        monkeypatch.setattr(picked_mod, "ordinary_flac", fail)
+    elif how == "short":
+        real = picked_mod.probe
+        monkeypatch.setattr(picked_mod, "probe", lambda p: replace(real(p), duration_s=1) if ".listen" in p.name
+                            else real(p))
+    else:
+        real_move = shutil.move
+
+        def move(src, dst):
+            if ".listen" in str(dst):
+                raise OSError("disk full")
+            return real_move(src, dst)
+        monkeypatch.setattr(shutil, "move", move)
+    r = await env.run()
+    assert r.state == RequestState.ERROR and "couldn't make a copy the app can play" in r.error_message
+    assert not list(env.settings.rejected_dir.glob("*")) and env.library() == []
+
+
 # -- the routes -------------------------------------------------------------------------------------------
 
 def held_row(store, settings, *, picked=True, name="held.flac"):
@@ -387,6 +492,20 @@ def test_the_page_plays_marks_and_discards_a_held_file(tmp_path):
     assert c.post(f"/api/requests/{rid}/held/discard", json={}).status_code == 400 and path.exists()
     assert c.post(f"/api/requests/{rid}/held/discard", json={"rejection_id": rj}).status_code == 200
     assert not path.exists() and c.post("/api/requests/999/held/discard", json={}).status_code == 404
+
+
+def test_the_page_plays_the_copy_and_removing_the_row_deletes_both(tmp_path):
+    app, store, settings = make_web(tmp_path)
+    c = AppClient(app)
+    rid, rj, path = held_row(store, settings)
+    copy = listening_copy(path)
+    copy.write_bytes(b"fLaC to listen to")
+    r = c.get(f"/api/rejections/{rj}/audio")
+    assert (r.content, r.headers["content-type"]) == (b"fLaC to listen to", "audio/flac")
+    path.unlink()
+    assert c.get(f"/api/rejections/{rj}/audio").status_code == 404           # it is only ever that file's copy
+    path.write_bytes(b"fLaC")
+    assert c.delete(f"/api/requests/{rid}").status_code == 200 and not path.exists() and not copy.exists()
 
 
 def test_clearing_the_failed_list_leaves_undecided_files_alone(tmp_path):

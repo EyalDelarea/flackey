@@ -35,6 +35,7 @@ from ..export import (
 )
 from ..library import library_reachable, missing_drive, missing_tracks, prune_missing_tracks
 from ..logsetup import LOG_FILE
+from ..picked import listening_copy
 from ..slskd_binary import SLSKD_VERSION, SlskdBinaryError, binary_problem, is_installed
 from ..slskd_binary import install as install_slskd
 from ..slskd_config import (
@@ -189,6 +190,7 @@ def router(store: Store, settings: Settings, status: dict, bundles: Bundles,
         path = _contained(rj.audio_path, settings.rejected_dir)
         if path is None:
             raise HTTPException(404, "no copy of this track was kept")
+        path = _contained(listening_copy(path), settings.rejected_dir) or path
         media_type = AUDIO_TYPES.get(path.suffix.lower())
         if media_type is None:
             raise HTTPException(415, f"cannot play a {path.suffix.lstrip('.') or 'file'} here")

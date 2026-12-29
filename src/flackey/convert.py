@@ -25,7 +25,7 @@ class ConvertError(Exception):
     pass
 
 
-def _run_ffmpeg(src: Path, dst: Path, codec: str) -> Path:
+def _run_ffmpeg(src: Path, dst: Path, codec: str, *options: str) -> Path:
     # Absolute path, not the bare name: a .app launched from Finder gets a PATH without the Homebrew
     # prefixes, so the bare name resolves to nothing there even when ffmpeg is plainly installed. None
     # means it is genuinely absent -- `tool_path` has already looked in all three places -- and saying so
@@ -38,7 +38,7 @@ def _run_ffmpeg(src: Path, dst: Path, codec: str) -> Path:
     except (WrongFormat, OSError) as e:
         raise ConvertError(str(e)) from e
     cmd = [ffmpeg, "-v", "error", "-y", *pinned, "-i", str(src), "-vn", "-map", "0:a", "-map_metadata", "-1",
-           "-c:a", codec, "-t", str(MAX_OUTPUT_S), "-fs", str(MAX_OUTPUT_BYTES), str(dst)]
+           "-c:a", codec, *options, "-t", str(MAX_OUTPUT_S), "-fs", str(MAX_OUTPUT_BYTES), str(dst)]
     t0 = time.monotonic()
     try:
         p = subprocess.run(cmd, capture_output=True, timeout=RUN_TIMEOUT_S, check=False, **no_window())
@@ -80,3 +80,9 @@ def to_format(src: Path, fmt: str, bit_depth: int | None) -> Path:
     if codec is None:
         raise ConvertError(f"no codec for {fmt} at {bits} bit")
     return _run_ffmpeg(src, _distinct(src, fmt), codec)
+
+
+def ordinary_flac(src: Path) -> Path:
+    """The same samples as `src` in a new FLAC beside it, `<name>.listen.flac`, with blocks of the usual size. The
+    size is asked for: left alone, ffmpeg 9.1 repeats the small blocks it reads (`audiofile.tiny_flac_blocks`)."""
+    return _run_ffmpeg(src, src.with_name(f"{src.stem}.listen.flac"), "flac", "-frame_size", "4096")
