@@ -114,6 +114,12 @@ def add_pick(store: Store, file: LosslessFile, typed: Query) -> tuple[int, bool]
 
 # -- a file held for the person to decide on ---------------------------------------------------------------
 
+def listening_copy(held: Path) -> Path:
+    """Where the copy to listen to is, for a held file the app's window can't play. Most have none. Named after
+    the file, so it is never another one's, and deleted with it."""
+    return held.with_name(f"{held.stem}.listen.flac")
+
+
 @dataclass(frozen=True)
 class HeldPick:
     """A picked file a check doubted: out of the library until the person keeps or discards it. What is known

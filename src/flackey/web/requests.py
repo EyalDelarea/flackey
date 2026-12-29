@@ -12,7 +12,7 @@ from ..config import Settings
 from ..deezer import DeezerApi, DeezerError
 from ..inbox import BadLink, Inbox
 from ..models import FAILED_STATES, SWEEPABLE_STATES, TERMINAL_STATES, RequestState
-from ..picked import undecided
+from ..picked import listening_copy, undecided
 from ..store import Store
 from ..telemetry import buckets
 from ..worker import CANCELLABLE, Worker, usage
@@ -46,13 +46,16 @@ def router(store: Store, worker: Worker, inbox: Inbox, bundles: Bundles, setting
                 log.debug("could not remove %s: %s", file, e)
 
     def unlink_evidence(rejection) -> None:
-        """Both files a rejection can leave behind: the spectrogram PNG, and the refused copy itself, which
-        is kept so the owner can listen before deciding. `attempt`
+        """The files a rejection can leave behind: the spectrogram PNG, and the refused copy itself, which
+        is kept so the owner can listen before deciding, with its `listening_copy` if it has one. `attempt`
         rows reach here too and carry only the PNG, so the audio half is read defensively."""
         if not rejection:
             return
         unlink_under(settings.spectrogram_dir, rejection.spectrogram_path)
-        unlink_under(settings.rejected_dir, getattr(rejection, "audio_path", None))
+        audio = getattr(rejection, "audio_path", None)
+        if audio:
+            unlink_under(settings.rejected_dir, str(listening_copy(Path(audio))))
+        unlink_under(settings.rejected_dir, audio)
 
     def forget(rid: int) -> None:
         """One request row and the evidence files it owns. Never the filed track: see `delete_request`."""

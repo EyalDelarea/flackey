@@ -311,3 +311,19 @@ def test_flac_metadata_past_the_bound_is_not_a_valid_file(tmp_path: Path, monkey
     many = put(tmp_path, "d.flac", _flac(STREAMINFO, *[(1, b"")] * (audiofile.MAX_CHUNKS + 1)))
     with pytest.raises(WrongFormat, match="not a valid flac file"):
         demuxer(many)
+
+
+@pytest.mark.parametrize("lowest,highest,tiny", [
+    (47, 47, True), (47, 4096, True), (4096, 47, True), (0, 0, True), (575, 575, True),
+    (576, 576, False), (1152, 1152, False), (4096, 4096, False), (4608, 4608, False), (17764, 17764, False)])
+def test_tiny_flac_blocks_are_read_from_the_header(tmp_path: Path, lowest: int, highest: int, tiny: bool):
+    body = b"fLaC\x80\x00\x00\x22" + struct.pack(">HH", lowest, highest) + b"\x00" * 64
+    for name, payload in (("a.flac", body), ("b.flac", id3(body)), ("c.wav", body)):
+        (tmp_path / name).write_bytes(payload)
+        assert audiofile.tiny_flac_blocks(tmp_path / name) is tiny
+
+
+@pytest.mark.parametrize("payload", [WAV, AIFF, MP3_SYNC, id3(MP3_SYNC)])
+def test_other_formats_have_no_flac_blocks(tmp_path: Path, payload: bytes):
+    (tmp_path / "a.flac").write_bytes(payload)
+    assert audiofile.tiny_flac_blocks(tmp_path / "a.flac") is False

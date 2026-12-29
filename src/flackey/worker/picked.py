@@ -12,12 +12,13 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ..attempts import AttemptRecorder
-from ..convert import ConvertError, to_format
+from ..audiofile import tiny_flac_blocks
+from ..convert import ConvertError, ordinary_flac, to_format
 from ..fingerprint import AcousticReference, FingerprintResult
 from ..library import clear_request_tmp, final_path
 from ..lossless import LosslessFile
 from ..models import Candidate, Query, Request, RequestState, Verdict
-from ..picked import from_json, held_pick, owned_copy
+from ..picked import from_json, held_pick, listening_copy, owned_copy
 from ..reference import preview_reference
 from ..source import LosslessProvider
 from ..tag import write_tags
@@ -396,7 +397,22 @@ class PickedMixin:
         # A refusal without a cutoff is a measured fact about the format, which listening cannot settle
         worth_hearing = not fake or bool(verdict.cutoff_hz)
         self._drop_decided()
-        kept = self._keep_rejected(req, await self._playable(checked)) if worth_hearing else None
+        kept = None
+        if worth_hearing:
+            playable = await self._playable(checked)
+            try:
+                copy = await self._to_listen_to(playable, checked.duration_s)
+                kept = self._keep_rejected(req, playable)
+                if kept and copy:
+                    shutil.move(str(copy), str(listening_copy(kept)))
+            except (ConvertError, VerifyError, OSError) as e:
+                log.warning("req#%d: no copy to listen to: %s", req.id, e)
+                if kept:
+                    self._delete_held(kept)
+                await self._end_picked(req, "This file needs your ear, but Flackey couldn't make a copy the app can "
+                                       f"play: {'; '.join(reasons)}. Check that there is enough free space. {AGAIN}",
+                                       "filesystem")
+                return
         if worth_hearing and kept is None:
             await self._end_picked(req, "This file needs your ear, but it couldn't be kept aside: "
                                    f"{'; '.join(reasons)}. {AGAIN}", "filesystem")
@@ -427,6 +443,18 @@ class PickedMixin:
             log.warning("could not make a playable copy of %s: %s", checked.path.name, e)
             return checked.path
         return out if made.duration_s >= checked.duration_s - CONVERT_SLACK_S else checked.path
+
+    async def _to_listen_to(self, path: Path, duration_s: float) -> Path | None:
+        """A copy the app's window can play, when it can't play `path` itself. `path` stays as it came: it is what
+        is kept, checked again and filed."""
+        async with self._cpu:
+            if not await asyncio.to_thread(tiny_flac_blocks, path):
+                return None
+            copy = await asyncio.to_thread(ordinary_flac, path)
+            made = await asyncio.to_thread(probe, copy)
+        if made.duration_s < duration_s - CONVERT_SLACK_S:
+            raise ConvertError(f"the copy is {made.duration_s:.0f} s of {duration_s:.0f} s")
+        return copy
 
     # -- endings ------------------------------------------------------------------------------------------
 

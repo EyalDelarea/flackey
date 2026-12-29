@@ -25,6 +25,12 @@ MAX_CHUNKS = 4096
 MAX_FLAC_METADATA_BYTES = 64 * 1024 * 1024
 
 
+# WebKit, the app's window on a Mac, will not decode a FLAC whose header declares smaller blocks than about this.
+# Measured on macOS 27.3: 128 samples or fewer failed, as did a header that declares none; 192 or more played.
+# Encoders write 1152 or 4096.
+MIN_FLAC_BLOCK = 576
+
+
 class WrongFormat(ValueError):
     """The file's bytes are not the format its extension claims."""
 
@@ -129,6 +135,16 @@ def _flac_layout(f) -> str | None:
             return None
         f.seek(int.from_bytes(head[1:], "big"), 1)
     return None
+
+
+def tiny_flac_blocks(path: Path) -> bool:
+    """Whether `path` is a FLAC, whatever its name, that declares blocks too small for the app's window to play."""
+    if sniff(path) != "flac":
+        return False
+    with open(path, "rb") as f:
+        f.seek(_id3_end(f.read(HEAD_BYTES)) + 8)          # 'fLaC', then the header of STREAMINFO, always first
+        sizes = f.read(4)                                 # its smallest and its largest block
+    return min(int.from_bytes(sizes[:2], "big"), int.from_bytes(sizes[2:], "big")) < MIN_FLAC_BLOCK
 
 
 def arrived_empty(path: Path) -> bool:

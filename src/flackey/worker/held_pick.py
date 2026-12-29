@@ -12,7 +12,7 @@ from ..convert import ConvertError
 from ..fingerprint import AcousticReference
 from ..library import clear_request_tmp
 from ..models import Request, RequestState
-from ..picked import HeldPick, held_pick
+from ..picked import HeldPick, held_pick, listening_copy
 from ..verify import ToolMissing, VerifyError, probe, verify
 from .picked import Checked
 from .records import query_candidate
@@ -125,10 +125,11 @@ class HeldPickMixin:
         return "Your library already has this track, so this file wasn't added. You can discard it."
 
     def _delete_held(self, path: Path) -> bool:
-        """Only ever a file in the folder for held files, whatever the row says."""
+        """Only ever a file in the folder for held files, whatever the row says, and its copy to listen to."""
         if not path.resolve().is_relative_to(self.settings.rejected_dir.resolve()):
             return False
         try:
+            listening_copy(path).unlink(missing_ok=True)      # first: it is the one the page may be playing
             path.unlink(missing_ok=True)
         except OSError as e:           # Windows refuses while the page still plays it
             log.warning("could not delete the held file %s: %s", path.name, e)
