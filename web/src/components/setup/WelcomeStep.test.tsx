@@ -7,7 +7,7 @@ it('shows the pitch, the website record, and Get started', () => {
   const onStart = vi.fn()
   const { container } = render(<WelcomeStep onStart={onStart} />)
   expect(screen.getByText('Flackey')).toBeInTheDocument()
-  expect(screen.getByText(/Paste a YouTube or Spotify link\. Get the best copy that exists/)).toBeInTheDocument()
+  expect(screen.getByText(/Paste a YouTube or Spotify link, or type a track name\. Get the best copy that exists/)).toBeInTheDocument()
   expect(container.querySelector('.record-light img')).toHaveAttribute('src', '/lit-record.webp')
   expect(container.querySelector('.record-light')).toHaveAttribute('aria-hidden', 'true')
   // Neither source reads as a required step: either one is enough to download.

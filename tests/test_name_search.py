@@ -389,6 +389,35 @@ def test_the_endpoint_tells_each_problem_apart(tmp_path, provider, body, code, s
     assert code == 200 or r.json()["detail"]          # what the page's `ApiError` shows
 
 
+@pytest.mark.parametrize("text", [
+    "https://youtu.be/dQw4w9WgXcQ", "youtube.com/watch?v=dQw4w9WgXcQ", "https://soundcloud.com/marble-owl/slow-harbour",
+    "https://example.com/x", "listen:soundcloud.com/x/y", "a|soundcloud.com/x/y", "spoti.fi/x",
+])
+@pytest.mark.parametrize("connected", [True, False])
+def test_a_link_is_never_searched_for(tmp_path, text, connected):
+    p = FakeProvider([f()])
+    app, _ = make(tmp_path, *([p] if connected else []))
+    r = AppClient(app).post("/api/search", json={"text": text})
+    assert (r.status_code, r.json()) == (200, {"status": "link"})
+    assert not p.searched
+
+
+@pytest.mark.parametrize("url,with_search", [
+    ("https://soundcloud.com/marble-owl/slow-harbour",
+     "SoundCloud links aren't supported. Type the artist and track name to search Soulseek."),
+    ("https://soundcloud.com/marble-owl/sets/slow-harbour-ep",
+     ("SoundCloud playlists aren't supported. Search for the tracks one by one by name, or paste the same playlist "
+      "from YouTube or Spotify.")),
+])
+def test_a_soundcloud_link_points_to_the_search_only_where_there_is_one(tmp_path, url, with_search):
+    app, _ = make(tmp_path, FakeProvider())
+    r = AppClient(app).post("/api/requests", json={"url": url})
+    assert (r.status_code, r.json()["detail"]) == (400, with_search)
+    app, _ = make(tmp_path / "off")
+    r = AppClient(app).post("/api/requests", json={"url": url})
+    assert r.status_code == 400 and "earch" not in r.json()["detail"]
+
+
 def test_the_endpoint_is_behind_the_guard(tmp_path):
     app, _ = make(tmp_path, FakeProvider([f()]))
     c = AppClient(app)

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../../api'
 import type { Live } from '../../live'
-import { asSentence, batchFinishOf, waitingShelfOf, bucketCounts, bucketOf, bulkRemoveOf, clearConfirmText, failedSummary, groupRows, matchesFilter, removeConfirmText } from '../../presentation'
+import { asSentence, batchFinishOf, waitingShelfOf, bucketCounts, bucketFor, bulkRemoveOf, clearConfirmText, failedSummary, groupRows, matchesFilter, removeConfirmText, heldKey, searchTextOf } from '../../presentation'
 import type { Filter, RowAction } from '../../presentation'
 import type { Bundle } from '../../api'
 import { usePlatform } from '../../platform'
@@ -16,6 +16,9 @@ import FilterBar from './FilterBar'
 import { selectionKeys } from './selectionKeys'
 import Group from './Group'
 import PasteBar from './PasteBar'
+import SearchPanel from './SearchPanel'
+import { useNameSearch } from './nameSearch'
+import type { NameSearch } from './nameSearch'
 
 /** Everything the page's one <audio> knows, spread over the cards that might be the one playing. It lives
  *  here because the element does; `Group` and `RequestRow` only carry it down. */
@@ -38,8 +41,16 @@ const SAMPLE_SECONDS = 30
 
 // Asked of `bucketOf` rather than spelled out here. This file used to keep its own list of the failed
 // states, which is how the badge came to count four of them while the button beneath it retried two.
-const isFailed = (b: Bundle) => bucketOf(b.request.state) === 'failed'
-const isFinished = (b: Bundle) => isFailed(b) || bucketOf(b.request.state) === 'done'
+/** Queue a pasted link and answer with the line to show for it. The refresh is a courtesy: its failure says
+ *  nothing about the link, which is already queued. */
+export const addLink = (live: Pick<Live, 'refresh'>) => async (url: string): Promise<string> => {
+  const { summary } = await api.submit(url)
+  try { await live.refresh() } catch { /* the stream catches up */ }
+  return summary
+}
+
+const isFailed = (b: Bundle) => bucketFor(b) === 'failed'
+const isFinished = (b: Bundle) => isFailed(b) || bucketFor(b) === 'done'
 
 function useNow(ms: number) {
   const [now, setNow] = useState(() => new Date())
@@ -49,9 +60,13 @@ function useNow(ms: number) {
 
 /** `onReport` opens the bug report for one failed row (issue #165). The dialog lives in `App`, which already
  *  owns the general one; without the callback the rows offer no report at all rather than a dead link. */
-export default function DownloadPage({ live, onReport, watching }: {
+export default function DownloadPage({ live, onReport, watching, names: kept, onSettings }: {
   live: Live; onReport?: (requestId: number) => void; watching?: WatchedPlaylists
+  /** The box and its search, kept by App when it passes one in, so they outlive a visit to another tab. */
+  names?: NameSearch; onSettings?: () => void
 }) {
+  const ownNames = useNameSearch(addLink(live))
+  const names = kept ?? ownNames
   const now = useNow(1000)
   const platform = usePlatform()
   const [whyOpen, setWhyOpen] = useState<Set<number>>(new Set())
@@ -133,7 +148,7 @@ export default function DownloadPage({ live, onReport, watching }: {
   // The rows on screen, narrowed by the same exported predicate `groupRows` filters with -- not a second
   // spelling of it, which is how the sentence came to describe all 55 failures beside a button offering to
   // retry the 12 the chip had left. One predicate, so the two cannot drift apart again.
-  const visible = scoped.filter(b => matchesFilter(b.request, filter))
+  const visible = scoped.filter(b => matchesFilter(b, filter))
   const summary = failedSummary(visible)
   const removable = bulkRemoveOf(groups)
   // A confirm counted against one tab or filter is not a question about the next one.
@@ -218,7 +233,9 @@ export default function DownloadPage({ live, onReport, watching }: {
       .catch(err => setActionError(failMessage(err)))
       .finally(() => setExporting(false))
   }
-  const removeThese = (ids: number[]) => {
+  const removeThese = (counted: number[]) => {
+    // A download that turned into a file waiting for an answer while the confirm was open keeps its file
+    const ids = counted.filter(id => !live.bundles.get(id)?.picked?.held)
     setRemoving(true)
     api.removeRequests(ids)
       .then(async ({ removed, skipped }) => {
@@ -283,6 +300,66 @@ export default function DownloadPage({ live, onReport, watching }: {
     // Stop anywhere -- the very state the unmount cleanup exists to prevent.
     el.play()?.catch(() => setPlaying(p => (p === key ? null : p)))
   }
+  // The list goes while a search is open, and the button that would stop a clip goes with it.
+  const searching = names.open != null
+  useEffect(() => { if (searching) stop() }, [searching])
+  const onTaken = (alreadyThere: boolean, late?: boolean) => {
+    names.taken(alreadyThere, late)
+    if (!late) {
+      setView('active'); setFilter('all')
+      document.getElementById('download-link')?.focus()
+    }
+    void refreshAfter()
+  }
+  // How long each held file has been played. The server is told at once, so the answer outlives this page,
+  // and again with Keep, which it refuses until it knows.
+  const heard = useRef(new Map<string, number>())
+  const [keepRefused, setKeepRefused] = useState<ReadonlySet<number>>(new Set())
+  const onHeard = (id: number, seconds: number) => {
+    const held = live.bundles.get(id)?.picked?.held
+    if (!held || held.listened || heard.current.has(heldKey(held))) return
+    heard.current.set(heldKey(held), seconds)
+    api.heardHeld(id, held.rejection_id, seconds).catch(() => undefined)
+  }
+  const keepPick = async (id: number) => {
+    const held = live.bundles.get(id)?.picked?.held
+    if (!held) return
+    const seconds = heard.current.get(heldKey(held))
+    if (!held.listened && seconds != null) await api.heardHeld(id, held.rejection_id, seconds)
+    try { await api.accept(id) }
+    catch (err) { setKeepRefused(s => new Set(s).add(id)); throw err }
+    // Refused with a new warning, the row has to show it
+    finally { await refreshAfter() }
+  }
+  const discardPick = async (id: number) => {
+    const held = live.bundles.get(id)?.picked?.held
+    if (!held) return
+    // Refused because the file is gone, the row has to become one that can be removed
+    try { await api.discardHeld(id, held.rejection_id) } finally { await refreshAfter() }
+  }
+  // Keep and Discard take their own button away, and the focus with it. It goes on to the file that asks
+  // next: the same one after a new warning, else the next one down, else the tab.
+  const decided = useRef<{ next: number[]; from: Element } | null>(null)
+  const decide = (id: number, act: (id: number) => Promise<void>) => {
+    stop()
+    const from = document.activeElement
+    const ids = groups.flatMap(g => g.rows).filter(r => r.samples?.pick).map(r => r.id)
+    const at = ids.indexOf(id)
+    decided.current = from?.closest('.row.hold') ? { from, next: [id, ...ids.slice(at + 1), ...ids.slice(0, at)] } : null
+    once(`accept:${id}`, () => act(id))
+  }
+  useEffect(() => {
+    const was = decided.current
+    if (!was) return
+    const at = document.activeElement
+    if (at === was.from) return                          // no answer yet, or refused and nothing changed
+    decided.current = null
+    if (at !== document.body || was.from.isConnected) return      // the person moved it
+    const row = was.next.map(id => document.querySelector(`.row.hold[data-row="${id}"]`)).find(r => r != null)
+    const plays = row?.querySelectorAll<HTMLButtonElement>('.compare .play')
+    const to = plays?.[plays.length - 1] ?? document.getElementById(`download-tab-${view}`)
+    to?.focus()
+  })
   const onAction = (kind: RowAction['kind'], id: number, path?: string) => {
     if (kind === 'why') setWhyOpen(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
     else if (kind === 'reveal' && path) run(api.reveal(path))
@@ -296,6 +373,9 @@ export default function DownloadPage({ live, onReport, watching }: {
     // is about to be redrawn as a finished track with no player on it at all.
     else if (kind === 'accept') { stop(); once(`accept:${id}`, () => api.accept(id).then(refreshAfter)) }
     else if (kind === 'keepHeld') { stop(); once(`keepHeld:${id}`, () => api.keepHeld(id).then(refreshAfter)) }
+    else if (kind === 'keepPick') decide(id, keepPick)
+    else if (kind === 'discardPick') decide(id, discardPick)
+    else if (kind === 'searchAgain') { const b = live.bundles.get(id); if (b) names.search(searchTextOf(b)) }
     else if (kind === 'cancel') once(`cancel:${id}`, () => api.cancel(id))
     else if (kind === 'report') onReport?.(id)
     else if (kind === 'extended') void getExtended([id])
@@ -313,11 +393,9 @@ export default function DownloadPage({ live, onReport, watching }: {
   }
   return (
     <>
-      <PasteBar onSubmit={async url => {
-        const submission = await api.submit(url)
-        await refreshAfter()
-        return submission.summary
-      }} />
+      <PasteBar names={names} />
+      {names.open && <SearchPanel names={names} onSettings={onSettings} onTaken={onTaken} />}
+      {!names.open && <>
       <div className="download-views" role="tablist" aria-label="Download view" onKeyDown={selectionKeys}>
         {(['active', 'history', 'failed'] as const).map(v => (
           <button key={v} className="download-tab" role="tab" id={`download-tab-${v}`} aria-controls="download-panel"
@@ -384,7 +462,7 @@ export default function DownloadPage({ live, onReport, watching }: {
         {view === 'active' && finished.map(f => <BatchFinished key={f.playlistId} f={f} busy={retryingBatch === f.playlistId}
           onRetry={ids => retryMissing(f.playlistId, ids)} onDismiss={() => dismissBatch(f.playlistId)} />)}
         {/* The welcome card whenever nothing is running, not only before the first link ever */}
-        {groups.length === 0 && (bundles.length === 0 || (view === 'active' && scoped.length === 0)) && <EmptyDownloads />}
+        {groups.length === 0 && (bundles.length === 0 || (view === 'active' && scoped.length === 0)) && <EmptyDownloads canSearch={!!live.health?.lossless?.enabled} />}
         {groups.length === 0 && scoped.length > 0 && <div className="empty">No tracks match this filter.</div>}
         {groups.length === 0 && bundles.length > 0 && scoped.length === 0 && view !== 'active' && <div className="empty">{view === 'failed' ? 'No failed downloads.' : 'No completed downloads yet.'}</div>}
         {/* Choosing unmounts the whole row, candidates and Stop button with it, so the clip has to be
@@ -392,9 +470,10 @@ export default function DownloadPage({ live, onReport, watching }: {
         {groups.map(g => <Group key={g.key} g={g} view={view} whyOpen={whyOpen} onAction={onAction}
           onStopAll={ids => ids.forEach(id => onAction('cancel', id))} onChoose={(rid, cid) => { stop(); once(`choose:${rid}`, () => api.choose(rid, cid)) }}
           onGetAllExtended={ids => void getExtended(ids)}
-          player={{ playing, clock, slow, failed }} onPlay={onPlay} />)}
+          player={{ playing, clock, slow, failed }} onPlay={onPlay} onHeard={onHeard} keepRefused={keepRefused} />)}
       </div>
       </div>
+      </>}
       {/* The page's one player. `preload="none"` and no `src` until a play is pressed, because the route
           resolves the sample against Deezer on every request -- and none again the moment it stops.
           A load that fails here is a press that did not work, never a verdict on the candidate: whether it

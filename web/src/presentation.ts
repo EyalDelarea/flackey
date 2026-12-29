@@ -1,4 +1,4 @@
-import type { Bundle, Candidate, FetchProgress, LibraryDrive, Platform, Playlist, Request, RequestState } from './api'
+import type { Bundle, Candidate, FetchProgress, LibraryDrive, PickWarning, Platform, Playlist, Request, RequestState } from './api'
 import { candidatePreviewUrl, referenceAudioUrl, rejectedAudioUrl, spectrogramUrl } from './api'
 import { revealLabel } from './platform'
 
@@ -24,13 +24,16 @@ export type Dot = 'done' | 'current' | 'pending' | 'paused'
 export interface StepView { name: string; state: Dot }
 /** Evidence that the file is what it claims to be - the fingerprint match and the spectrogram cutoff. */
 /** `ok` null: a plain fact, neither a pass nor a failure. `title`: the reason, on hover. */
-export interface CheckView { label: string; value: string; ok: boolean | null; title?: string }
+export interface CheckView { label: string; value: string; ok: boolean | null; title?: string
+  /** Said as a sentence of its own, `label`, with no mark: `warn` on a held pick, `own` on a filed one. */
+  say?: 'warn' | 'own' }
 export type Tone = 'muted' | 'amber' | 'green' | 'red' | 'text'
 export type Bucket = 'progress' | 'needs' | 'done' | 'failed'
 export interface RowAction { label: string
   /** A longer word on the button, shown on hover and focus. */
   tip?: string
-  kind: 'reveal' | 'retry' | 'tryNow' | 'why' | 'cancel' | 'remove' | 'accept' | 'report' | 'extended' | 'keep' | 'keepHeld'; path?: string }
+  kind: 'reveal' | 'retry' | 'tryNow' | 'why' | 'cancel' | 'remove' | 'accept' | 'report' | 'extended' | 'keep' | 'keepHeld'
+    | 'keepPick' | 'discardPick' | 'searchAgain'; path?: string }
 /** A longer version of a filed track, found on Soulseek after it was filed (issue #187). `offer` until the
  *  owner answers it; `swapped` once Get extended has put it in the track's place. `busy` while that runs. */
 /** A lossless copy from Soulseek the quality check refused and the worker held instead of deleting (issue
@@ -50,7 +53,10 @@ export interface SamplesView { found: SampleView | null; reference: SampleView |
   /** `compare` for a different recording: what was asked for against what was found. `listen` for a copy the
    *  quality check refused (issue #97): there is nothing to compare it with -- the reference is a 30 s
    *  preview, lossy itself -- so the block plays the found copy alone. */
-  kind: 'compare' | 'listen' }
+  kind: 'compare' | 'listen'
+  /** A held file the owner picked from a search: kept only once listened to, and `note` says what keeping
+   *  does. Absent on every other row. */
+  pick?: { listened: boolean; note: string } }
 export interface CandidateView { id: number; title: string; version: string; score: number | null; length: string; lengthNote: string; chosen: boolean
   /** Null when Deezer has no sample for this record, which is known before the card is drawn -- so the
    *  card shows no play control at all rather than a dead one. Built here rather than in the page,
@@ -94,6 +100,8 @@ export interface RowView {
   samples: SamplesView | null
   /** Store searches for a track Flackey gave up on (idea 8): opened in the browser, never fetched here. */
   storeLinks?: StoreLink[] | null
+  /** Offers another search for a pick that came to nothing. */
+  searchAgain?: boolean
 }
 export interface StoreLink { label: string; url: string }
 /** A live transfer's position. Every downloading row has one of these -- they all run at once. */
@@ -152,6 +160,13 @@ const BUCKET_OF: Record<RequestState, Bucket> = {
   rejected: 'failed', not_found: 'failed', error: 'failed', cancelled: 'failed',
 }
 export const bucketOf = (state: RequestState): Bucket => BUCKET_OF[state]
+/** A file the owner picked from a search that a check doubts. Its state is `rejected`, like a refused copy's,
+ *  but nothing is over: it waits for the owner. So these two, and not the state alone, say where a row is. */
+const heldPick = (b: Pick<Bundle, 'picked'>) => b.picked?.held ?? null
+/** A picked file that was held and has vanished from the disk: the server no longer calls it held. */
+const goneFrom = (b: Bundle) => b.request.state === 'rejected' && b.picked != null && !heldPick(b) && !b.picked.discarded && hasKeptCopy(b.rejection)
+export const bucketFor = (b: Pick<Bundle, 'request' | 'picked'>): Bucket => heldPick(b) ? 'needs' : bucketOf(b.request.state)
+export const stageFor = (b: Pick<Bundle, 'request' | 'picked'>): Stage | null => heldPick(b) ? 'choose' : stageOf(b.request)
 
 /* Where a request is in the pipeline and, once it has stopped, where it stopped. One vocabulary for both
    questions: they are the same axis read at two points in time, and a second set of names would drift from
@@ -191,8 +206,8 @@ export const stageOf = (r: Request): Stage | null =>
 export type Filter = Bucket | Stage | 'all'
 /** The one row predicate. Exported because the Failed tab's sentence has to count the same population the
  *  rows and the "Retry all" button do, and two spellings of one predicate is how they came to disagree. */
-export const matchesFilter = (r: Request, filter: Filter): boolean =>
-  filter === 'all' || bucketOf(r.state) === filter || stageOf(r) === filter
+export const matchesFilter = (b: Pick<Bundle, 'request' | 'picked'>, filter: Filter): boolean =>
+  filter === 'all' || bucketFor(b) === filter || stageFor(b) === filter
 
 /* Whether anything can still move a request out of the state it is in. A plain `Record`, not a Set of the
    interesting ones: a thirteenth state then fails the build here instead of quietly classifying itself as
@@ -359,12 +374,21 @@ export const peerName = (peer: string): string => {
   return bare === peer.trim() ? peer : bare.replace(/\/+$/, '') || peer
 }
 
+// Letters written right to left: Hebrew, Arabic and their neighbours, and their presentation forms
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefe]/
+/** A stranger's name inside a sentence of ours: without control and invisible direction characters (the two joiners are spelling, in Persian and Hindi), and closed
+ *  off when it runs right to left, so it cannot reorder the numbers after it. */
+export const isolated = (name: string): string => {
+  const clean = name.replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}]/gu, '')
+  return RTL.test(clean) ? `\u2068${clean}\u2069` : clean
+}
+
 function progressOf(b: Bundle, all: FetchProgress[] | null | undefined): ProgressView | null {
   const p = all?.find(x => x.request_id === b.request.id)
   if (!p) return null
   // No bytes are moving in these, so the platter sweeps instead of filling -- the same signal as a queue wait.
   if (p.phase && PHASE_TEXT[p.phase]) return { pct: null, label: PHASE_TEXT[p.phase] }
-  const peer = peerName(p.peer)
+  const peer = isolated(peerName(p.peer))
   // Queued at the peer means no bytes are moving yet; a 0% bar there would read as a stall rather than
   // as a wait, so it says so in words and shows an indeterminate bar instead. "On their side" because the
   // queue is the other person's, not anything Flackey is holding up.
@@ -432,7 +456,23 @@ function stepsFor(r: Request): StepView[] | null {
 /* The spectral check's "no edge found": Nyquist of its 44.1 kHz analysis, the same `NO_EDGE_HZ` as
    src/flackey/models.py (`test_the_no_edge_value_matches_the_ui` keeps the two equal). */
 const NO_EDGE_HZ = 22050
+// Each has to be true for a clear refusal and for a check that could not tell, which arrive as the same warning
+const PICK_WARNING: Record<PickWarning, string> = {
+  quality: 'This may be an MP3 saved as lossless',
+  different_recording: 'This looks like a different recording',
+  recording_not_checked: "Flackey couldn't confirm that this is the right recording",
+}
+/** What a filed track says about a file the owner picked by hand: that they chose it, and what the recording
+ *  check could not confirm. Nothing when the recording matched; that is said as for any track. */
+function ownWords(b: Bundle): string | null {
+  const recording = b.track?.evidence?.find(e => e.kind === 'picked')?.value.recording
+  return recording === 'not_checked' ? 'Chosen by you. Recording not checked'
+    : recording === 'mismatch' ? 'Chosen by you. Looks like a different recording' : null
+}
 function checksFor(b: Bundle): CheckView[] {
+  if (b.picked?.discarded || goneFrom(b)) return []
+  const held = heldPick(b)
+  if (held) return held.warnings.map(w => ({ label: PICK_WARNING[w], value: '', ok: null, say: 'warn' }))
   const out: CheckView[] = []
   // `attempt.fingerprint` scores the file the *Soulseek attempt* pulled down, which is not always the file
   // this row ended up being about: the lossy Deezer fallback is fingerprinted separately and that score is
@@ -445,7 +485,8 @@ function checksFor(b: Bundle): CheckView[] {
     ? b.track.source === attempt.provider
     : b.rejection == null)
   const fp = aboutThisFile ? attempt!.fingerprint : null
-  if (fp && fp.score != null) out.push({ label: 'Same recording', value: `${(fp.score * 100).toFixed(1)}% match`, ok: fp.status !== 'failed' })
+  const own = ownWords(b)
+  if (fp && fp.score != null && !own) out.push({ label: 'Same recording', value: `${(fp.score * 100).toFixed(1)}% match`, ok: fp.status !== 'failed' })
   const hz = b.track?.cutoff_hz ?? b.rejection?.cutoff_hz ?? null
   // What the spectral check saw, not what it proved (issue #97). It used to read "Verified to 22.1 kHz", but
   // 22050 is the check's answer when it found no edge at all -- silence gives the same number -- so that one
@@ -454,7 +495,9 @@ function checksFor(b: Bundle): CheckView[] {
   // A track the owner kept after the quality check refused it (issue #97) says so, and its spectrum line
   // reads as the failure it was rather than as a pass.
   const overruled = b.track?.evidence?.some(e => e.kind === 'quality_check' && e.value.status === 'failed') ?? false
-  if (overruled) out.push({ label: 'Quality check', value: 'kept anyway', ok: false })
+  if (overruled) out.push(b.track?.evidence?.some(e => e.kind === 'picked')
+    ? { label: 'Looks like an MP3 saved as lossless', value: '', ok: null, say: 'own' }
+    : { label: 'Quality check', value: 'kept anyway', ok: false })
   // Filed, but the check could not vouch for it either way (issue #97): one sign of a lossy source that a
   // genuine master can show too, or too little sound to judge. Said, so it never passes for a clear one.
   const verification = overruled ? undefined
@@ -472,6 +515,7 @@ function checksFor(b: Bundle): CheckView[] {
   // Asked for because the owner prefers extended mixes (issue #187); a miss is said in its own line instead
   if (extendedOf(b)?.found) out.push({ label: 'Extended mix', value: 'found', ok: true })
   const filed = b.track != null && !overruled
+  if (own) out.unshift({ label: own, value: '', ok: null, say: 'own' })
   // Beside "unverified" neither spectrum line is a pass: the check did not vouch for the file, so its
   // numbers are shown as plain facts, not in green
   if (hz) out.push(hz >= NO_EDGE_HZ ? { label: 'Spectrum', value: 'no edge found', ok: unverified ? null : true }
@@ -608,9 +652,16 @@ const triedText = (n: number, message: string | null) =>
    worker's own "Press Try again to search once more" rather than say it twice. "Try again once it can be
    checked" stays: that one says when, which the note does not. */
 const TRY_AGAIN_TAIL = /\.?\s*Press Try again to search (?:Soulseek )?once more\.?$/
+/* The same for a picked file, whose row has both a Try again and a Search again. */
+const PICK_AGAIN_TAIL = /\s*(?:Try again, or s|S)earch again and pick another copy\.$/
 
 function outcomeOf(b: Bundle): OutcomeView | null {
   const state = b.request.state
+  if (heldPick(b)) return null
+  // One file, chosen by hand: there is no link to paste again, and trying again asks for that same file
+  if (b.picked && state === 'rejected') return { retryable: false, note: 'Search again to pick another copy.' }
+  if (b.picked && state === 'error')
+    return { retryable: true, note: `${triedText(b.request.attempts, b.request.error_message)} Try again asks for the same file.` }
   if (state === 'rejected' && hasKeptCopy(b.rejection)) {
     return { retryable: false, note: b.rejection!.kind === 'different_recording' ? KEPT_COPY_NOTE : KEPT_QUALITY_NOTE }
   }
@@ -639,7 +690,7 @@ const TALLY_ORDER: string[] = (Object.keys(FAILED_COPY) as RequestState[])
  *  Counted from the same FINALITY_OF the buttons are drawn from, so it cannot claim a breakdown the list
  *  below it does not show. */
 export function failedSummary(bundles: Bundle[]): string | null {
-  const failed = bundles.filter(b => bucketOf(b.request.state) === 'failed')
+  const failed = bundles.filter(b => bucketFor(b) === 'failed')
   const finals = failed.filter(b => !canRetry(b.request.state))
   const stopped = failed.filter(b => canRetry(b.request.state) && !sweptByRetryAll(b.request.state))
   if (finals.length === 0 && stopped.length === 0) return null
@@ -661,20 +712,38 @@ const sampleFor = (c: Candidate): SampleView | null =>
   c.has_preview === false || c.deezer_id == null ? null
     : { key: `cand:${c.id}`, label: `${c.artist} – ${c.title} (${versionOf(c)})`, url: candidatePreviewUrl(c.id) }
 
+/** One held file with the warnings it carries. Keeping it checks it again, and a new warning asks for a new
+ *  listen, so what was heard before counts only for the same warnings. */
+export const heldKey = (held: { rejection_id: number; warnings: string[] }) => `found:${held.rejection_id}:${held.warnings.join('+')}`
+
+const referenceSample = (b: Bundle): SampleView | null => b.reference?.kind === 'deezer'
+  ? { key: `ref:${b.request.id}`, label: 'the recording you asked for', url: referenceAudioUrl(b.request.id) } : null
+
+function pickSamples(b: Bundle, held: NonNullable<NonNullable<Bundle['picked']>['held']>): SamplesView {
+  const other = held.warnings.includes('different_recording')
+  return {
+    kind: other ? 'compare' : 'listen', video: null, reference: other ? referenceSample(b) : null,
+    found: { key: heldKey(held), label: 'the file you picked', url: held.audio },
+    pick: { listened: held.listened, note: held.warnings.length > 1 ? 'Adds it to your library, marked with both warnings.'
+      : other ? 'Adds it to your library under the name you gave it.' : 'Adds it to your library, marked with this warning.' },
+  }
+}
+
 /** The listen-and-decide block on a rejected row (issue #92). For the recording check, both sides: every
  *  half is independently optional, so a row with one side still offers that side rather than vanishing --
  *  half an answer beats none when the question is "was that really the wrong take". For the quality check
  *  (issue #97), the kept copy alone, and only while there is one: with nothing kept there is nothing to
  *  hear or to file. */
 function samplesFor(b: Bundle): SamplesView | null {
+  const held = heldPick(b)
+  if (held) return pickSamples(b, held)
   const rj = b.rejection
-  if (b.request.state !== 'rejected' || !rj) return null
+  if (b.request.state !== 'rejected' || !rj || goneFrom(b)) return null
   const found = hasKeptCopy(rj)
     ? { key: `found:${rj.id}`, label: 'the copy Flackey found', url: rejectedAudioUrl(rj.id) } : null
   if (rj.kind !== 'different_recording') return found ? { found, reference: null, video: null, kind: 'listen' } : null
   const ref = b.reference ?? null
-  const reference = ref?.kind === 'deezer'
-    ? { key: `ref:${b.request.id}`, label: 'the recording you asked for', url: referenceAudioUrl(b.request.id) } : null
+  const reference = referenceSample(b)
   // The video is the owner's own link and the only copy of that audio, so it opens where they already
   // play it rather than pretending this app has it. Sent to the second the excerpt was cut from, which is
   // the passage the fingerprint actually compared.
@@ -692,16 +761,20 @@ const artworkOf = (b: Bundle): string | null =>
   ?? b.candidates.find(c => c.id === b.request.chosen_candidate_id)?.cover_url
   ?? null
 
+/** The name to search for again when a picked file came to nothing. */
+export const searchTextOf = (b: Bundle): string =>
+  [b.request.query_artist, b.request.query_title, b.request.query_version].filter(Boolean).join(' ') || b.request.raw_text
+
 export function presentRow(b: Bundle, opts: PresentOpts): RowView {
   const r = b.request
   const { title, version } = titleOf(b)
-  const bucket = bucketOf(r.state)
+  const bucket = bucketFor(b)
   const v: RowView = {
     id: r.id, title, version, status: '', statusTone: 'muted', steps: stepsFor(r),
     tag: null, dimmed: false, washed: false, action: null, candidates: null, rejection: null,
     artworkUrl: artworkOf(b), rejected: false, retryInSeconds: null,
-    bucket, stage: stageOf(r), removable: bucket === 'done' || bucket === 'failed' || STOPPABLE.includes(r.state), sweepable: sweptByRetryAll(r.state),
-    reportable: REPORTABLE.includes(r.state),
+    bucket, stage: stageFor(b), removable: bucket === 'done' || bucket === 'failed' || STOPPABLE.includes(r.state), sweepable: sweptByRetryAll(r.state),
+    reportable: REPORTABLE.includes(r.state) && !heldPick(b) && !b.picked?.discarded,
     formatLabel: formatLabelOf(b), checks: checksFor(b),
     progress: progressOf(b, opts.fetchProgress), fallback: fallbackOf(b), extendedNote: extendedNoteOf(b), extendedOffer: extendedOfferOf(b),
     held: heldOf(b),
@@ -812,6 +885,14 @@ export function presentRow(b: Bundle, opts: PresentOpts): RowView {
       if (b.track) v.action = { label: revealLabel(opts.platform ?? 'mac'), kind: 'reveal', path: b.track.path }
       break
     case 'rejected': {
+      if (heldPick(b)) {
+        // Downloaded, and stopped on the check: nothing is lost and nothing is filed
+        v.status = 'Kept aside, not in your library yet'
+        v.steps = stepsFor({ ...r, state: 'verifying' })!.map(s => s.state === 'current' ? { ...s, state: 'paused' } : s)
+        break
+      }
+      if (b.picked?.discarded) { v.status = 'You discarded this file'; break }
+      if (goneFrom(b)) { v.status = "This file isn't here any more"; break }
       const reason = b.rejection?.reason || r.error_message || 'Failed the quality check'
       // A refused copy is moved aside rather than deleted, so the owner can hear it and overrule (issues
       // #92, #97). The row must not announce a deletion while a play button for that very file sits under
@@ -847,13 +928,14 @@ export function presentRow(b: Bundle, opts: PresentOpts): RowView {
       v.status = `No downloadable match found${r.error_message ? ' — ' + r.error_message : ''}`
       break
     case 'error':
-      v.status = `Failed — ${r.error_message?.replace(TRY_AGAIN_TAIL, '') || 'unknown error'}`; v.statusTone = 'red'
+      v.status = `Failed — ${r.error_message?.replace(TRY_AGAIN_TAIL, '').replace(PICK_AGAIN_TAIL, '') || 'unknown error'}`; v.statusTone = 'red'
       break
   }
   // One place decides which rows get a retry button, and it is the same `canRetry` the Failed tab counts
   // with and the worker is pinned to. It used to be spelled out in the two cases above, which is how a
   // third list of "failed" states could be written elsewhere and disagree with it.
-  v.storeLinks = REPORTABLE.includes(r.state) ? storeLinksOf(b) : null
+  v.storeLinks = REPORTABLE.includes(r.state) && !heldPick(b) ? storeLinksOf(b) : null
+  v.searchAgain = b.picked != null && bucket === 'failed'
   if (canRetry(r.state)) v.action = { label: 'Try again', kind: 'retry',
     ...(r.state === 'cancelled' ? { tip: STOPPED_TIP } : {}) }
   return v
@@ -867,19 +949,19 @@ function summaryOf(list: Bundle[]): GroupSummary {
   const filed = list.filter(b => COMPLETE.includes(b.request.state)).length
   const failedStages = noStages()
   for (const b of list) {
-    if (bucketOf(b.request.state) !== 'failed') continue
-    const s = stageOf(b.request)
+    if (bucketFor(b) !== 'failed') continue
+    const s = stageFor(b)
     if (s) failedStages[s]++
   }
   return {
     filed, total,
-    needsChoice: list.filter(b => b.request.state === 'awaiting_review').length,
-    rejected: list.filter(b => b.request.state === 'rejected').length,
+    needsChoice: list.filter(b => bucketFor(b) === 'needs').length,
+    rejected: list.filter(b => b.request.state === 'rejected' && bucketFor(b) === 'failed').length,
     // Working right now, which is not the same as "in the progress bucket": the parked rows are queued.
     inFlight: list.filter(b => bucketOf(b.request.state) === 'progress' && stageOf(b.request) !== 'waiting').length,
     waiting: list.filter(b => stageOf(b.request) === 'waiting' && b.request.state !== 'waiting_for_drive').length,
     forDrive: list.filter(b => b.request.state === 'waiting_for_drive').length,
-    failed: list.filter(b => bucketOf(b.request.state) === 'failed').length,
+    failed: list.filter(b => bucketFor(b) === 'failed').length,
     pct: total ? Math.round((filed / total) * 100) : 0,
     failedStages,
   }
@@ -912,7 +994,7 @@ export function groupRows(bundles: Bundle[], playlists: Playlist[], opts: Presen
         ? c.request.created_at.localeCompare(a.request.created_at) || c.request.id - a.request.id
         : a.request.id - c.request.id
     )
-    const rows = sorted.filter(b => matchesFilter(b.request, filter)).map(b => presentRow(b, opts))
+    const rows = sorted.filter(b => matchesFilter(b, filter)).map(b => presentRow(b, opts))
     return {
       key, name, rows,
       summary: summaryOf(whole.get(playlistKey) ?? sorted),
@@ -928,10 +1010,10 @@ export function groupRows(bundles: Bundle[], playlists: Playlist[], opts: Presen
 export function bucketCounts(bundles: Bundle[]): Record<Filter, number> {
   const counts: Record<Filter, number> = { all: bundles.length, progress: 0, needs: 0, done: 0, failed: 0, ...noStages() }
   for (const b of bundles) {
-    counts[bucketOf(b.request.state)]++
+    counts[bucketFor(b)]++
     // `stageOf` is null on a finished request, and a null key would quietly accumulate junk beside the
     // real ones and reach the chips as a count of nothing.
-    const s = stageOf(b.request)
+    const s = stageFor(b)
     if (s) counts[s]++
   }
   return counts

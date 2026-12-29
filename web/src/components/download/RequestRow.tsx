@@ -44,13 +44,14 @@ interface Props { view: RowView; whyOpen?: boolean; onAction: (kind: RowAction['
   onChoose: (rowId: number, candidateId: number) => void
   /** Everything the page's single audio element knows. It lives on the page because the element does; the
    *  row only spreads it over its cards, and reads one thing off it for its own title line. */
-  player: PlayerState; onPlay: (key: string, url: string) => void }
+  player: PlayerState; onPlay: (key: string, url: string) => void
+  onHeard?: (rowId: number, seconds: number) => void; newWarning?: boolean }
 
-export default function RequestRow({ view: v, whyOpen, onAction, onChoose, player, onPlay }: Props) {
+export default function RequestRow({ view: v, whyOpen, onAction, onChoose, player, onPlay, onHeard, newWarning }: Props) {
   // `parked` washes a run of waiting rows into a band the eye can skip, at about half `washed` so it does
   // not compete with the rows that are actually asking for something.
   const cls = ['row', v.dimmed && 'dimmed', v.washed && 'washed', v.rejected && 'rejected',
-    v.stage === 'waiting' && 'parked'].filter(Boolean).join(' ')
+    v.stage === 'waiting' && 'parked', v.samples?.pick && 'hold'].filter(Boolean).join(' ')
   // Which of this row's own candidates is playing, named by the version -- the candidates of a Choose row
   // share a title and differ only there. It goes inline on the title line and never on a line of its own:
   // a third line appearing on a press would push the whole candidate grid down every time.
@@ -63,7 +64,7 @@ export default function RequestRow({ view: v, whyOpen, onAction, onChoose, playe
   // A lossy fallback keeps its amber tag on the rail instead: that one is a problem, not a fact
   const formatLine = v.fallback ? null : v.formatLabel
   return (
-    <div className={cls}>
+    <div className={cls} data-row={v.id}>
       <div className="row-main">
         <Artwork url={v.artworkUrl} rejected={v.rejected} />
         <div className="row-text">
@@ -71,7 +72,7 @@ export default function RequestRow({ view: v, whyOpen, onAction, onChoose, playe
               of failure, and a failed row has no ladder left to read it off. A sibling of the title rather
               than part of it, so the title is still the only thing the flex line ellipsizes. */}
           <div className="title">{v.bucket === 'failed' && v.stage && <span className={`stage-tag tone-${v.stage}`}>{v.stage}</span>}
-            <span className="what">{v.title}{v.version && <span className="version"> ({v.version})</span>}</span>
+            <span className="what"><bdi>{v.title}</bdi>{v.version && <span className="version"> (<bdi>{v.version}</bdi>)</span>}</span>
             {nowPlaying && <span className="now-playing">♪ {nowPlaying}</span>}</div>
           {v.status && <div className={`status ${v.statusTone}`}>{v.status}</div>}
           {/* The percentage moved to the platter on the right; what stays here is the part it cannot
@@ -95,7 +96,8 @@ export default function RequestRow({ view: v, whyOpen, onAction, onChoose, playe
               the rail of a failed row already holds the one that is. */}
           {/* Where else to get it, beside the report: both are about a track Flackey could not get. Plain
               links, opened in the browser -- nothing is searched or fetched by the app (idea 8). */}
-          {(v.storeLinks || v.reportable) && <div className="row-links">
+          {(v.storeLinks || v.reportable || v.searchAgain) && <div className="row-links">
+            {v.searchAgain && <button className="btn-link" onClick={() => onAction('searchAgain', v.id, undefined)}>Search again</button>}
             {v.storeLinks && <span className="store-links">Look for it on{' '}
               {v.storeLinks.map((l, i) => <span key={l.label}>{i > 0 && ' · '}
                 <a className="btn-link" href={l.url} target="_blank" rel="noreferrer">{l.label}</a></span>)}</span>}
@@ -172,7 +174,8 @@ export default function RequestRow({ view: v, whyOpen, onAction, onChoose, playe
                     onClick={() => onAction('keepHeld', v.id, undefined)}>Keep lossless</button>
           </div>
         </div>)}
-      {v.samples && <Compare s={v.samples} player={player} onPlay={onPlay} onAccept={() => onAction('accept', v.id, undefined)} />}
+      {v.samples && <Compare key={v.samples.found?.key} s={v.samples} player={player} onPlay={onPlay} newWarning={newWarning} onHeard={s => onHeard?.(v.id, s)}
+        onAccept={() => onAction(v.samples!.pick ? 'keepPick' : 'accept', v.id, undefined)} onDiscard={() => onAction('discardPick', v.id, undefined)} />}
       {v.candidates && (<>
         <div className="candidates">{v.candidates.map(c => <CandidateCard key={c.id} c={c} onChoose={() => onChoose(v.id, c.id)}
           player={player} onPlay={onPlay} />)}</div>

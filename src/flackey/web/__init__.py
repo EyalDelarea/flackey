@@ -252,7 +252,11 @@ def create_app(store: Store, worker: Worker, inbox: Inbox, settings: Settings, u
                              "fpcalc": fpcalc_available(), "attempts_24h": store.attempt_counts(24),
                              "raw_mb": round(raw_size_bytes(settings.lossless_raw_dir) / 1e6, 1)}}
 
-    app.include_router(requests.router(store, worker, inbox, bundles, settings))
+
+    def soulseek_set_up() -> bool:
+        return bool(getattr(worker, "providers", []))
+
+    app.include_router(requests.router(store, worker, inbox, bundles, settings, soulseek_set_up))
     app.include_router(stream.router(bus, status))
     app.include_router(library.router(store, settings, status, bundles, link=link,
                                       **({"opener": opener} if opener else {})))
@@ -261,8 +265,7 @@ def create_app(store: Store, worker: Worker, inbox: Inbox, settings: Settings, u
                                    else find_picker or pick.native_picker))
     app.include_router(lossless.router(store, worker))
     app.state.name_search = NameSearch(store, lambda: getattr(worker, "providers", []))
-    app.include_router(search.router(
-        app.state.name_search, store, lambda: bool(getattr(worker, "providers", []))))
+    app.include_router(search.router(app.state.name_search, store, soulseek_set_up))
     app.include_router(sharing_web.router(sharing))
     app.include_router(update.router(status, settings, quit_app=quit_app))
     app.include_router(telemetry_web.router())

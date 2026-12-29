@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from fastapi.responses import RedirectResponse
 from .. import telemetry
 from ..config import Settings
 from ..deezer import DeezerApi, DeezerError
-from ..inbox import BadLink, Inbox
+from ..inbox import UNSUPPORTED_WITH_SEARCH, BadLink, Inbox
 from ..models import FAILED_STATES, SWEEPABLE_STATES, TERMINAL_STATES, RequestState
 from ..picked import listening_copy, undecided
 from ..store import Store
@@ -23,7 +24,8 @@ log = logging.getLogger(__name__)
 RECENT = 500
 
 
-def router(store: Store, worker: Worker, inbox: Inbox, bundles: Bundles, settings: Settings) -> APIRouter:
+def router(store: Store, worker: Worker, inbox: Inbox, bundles: Bundles, settings: Settings,
+           soulseek_set_up: Callable[[], bool] = lambda: False) -> APIRouter:
     r = APIRouter(prefix="/api")
 
     def bundle_or_404(rid: int) -> dict:
@@ -86,7 +88,9 @@ def router(store: Store, worker: Worker, inbox: Inbox, bundles: Bundles, setting
         try:
             sub = await inbox.submit((body.get("url") or "").strip())
         except BadLink as e:
-            raise HTTPException(400, str(e))
+            # Searching by name is offered only where Soulseek is there to search
+            by_name = e.unsupported is not None and soulseek_set_up()
+            raise HTTPException(400, UNSUPPORTED_WITH_SEARCH[e.unsupported] if by_name else str(e))
         request_added(store, sub, "ui")
         return {"summary": sub.summary(), "request_ids": sub.request_ids, "playlist_id": sub.playlist_id,
                 "name": sub.name, "total": sub.total, "already_in_library": sub.already_in_library,

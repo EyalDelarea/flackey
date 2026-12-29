@@ -36,7 +36,7 @@ export default function WelcomeStep({ onStart, arriving = true }: { onStart: () 
       <div className="welcome-scroll">
         <div className="pitch">
           <h1>Flackey</h1>
-          <p className="lead">Paste a YouTube or Spotify link. Get the best copy that exists — lossless where Soulseek has it — tagged and filed in your library folder, ready to drag into Rekordbox.</p>
+          <p className="lead">Paste a YouTube or Spotify link, or type a track name. Get the best copy that exists — lossless where Soulseek has it — tagged and filed in your library folder, ready to drag into Rekordbox.</p>
         </div>
         {available && <UsageStatsAsk value={choice} onChoose={setChoice} />}
       </div>
