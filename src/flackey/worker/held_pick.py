@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 from ..convert import ConvertError
@@ -97,17 +98,21 @@ class HeldPickMixin:
             await asyncio.to_thread(shutil.copy2, held.path, tmp)      # the held file itself is never changed
             probed = await asyncio.to_thread(probe, tmp)
             verdict = await asyncio.to_thread(verify, tmp, s.spectrogram_dir, f"req{req.id}-kept", s.verification_rule)
-        fp, stored = None, self.store.get_reference(req.id)
+        fp, unsure, stored = None, False, self.store.get_reference(req.id)
         if stored and about.get("recording") != "not_checked":
-            fp = await self._fingerprint(tmp, AcousticReference.from_dict(stored))
-            if fp.status not in ("matched", "failed"):
+            fp, unsure = await self._compare_picked(tmp, AcousticReference.from_dict(stored))
+            if unsure and about.get("recording") == "mismatch":
+                fp, unsure = replace(fp, status="failed"), False      # still what the person was warned about
+            if not unsure and fp.status not in ("matched", "failed"):
                 raise ValueError(NOT_NOW)
-        checked = Checked(tmp, probed.duration_s, verdict, fp, about.get("reason") or "")
-        news = {w for w, on in (("quality", checked.quality_doubt), ("recording", checked.mismatch)) if on}
+        checked = Checked(tmp, probed.duration_s, verdict, None if unsure else fp,
+                          fp.reason if unsure else about.get("reason") or "", unsure)
+        news = {w for w, on in (("quality", checked.quality_doubt), ("recording", checked.mismatch or unsure)) if on}
         if not news <= set(about.get("warnings", [])):
             # The rules changed since it was held. The person listened knowing less than this
             self._note(held, warnings=sorted(news | set(about.get("warnings", []))), listened=False,
-                       recording="mismatch" if checked.mismatch else about.get("recording"))
+                       recording="mismatch" if checked.mismatch else "not_checked" if unsure else about.get("recording"),
+                       reason=fp.reason if checked.mismatch or unsure else about.get("reason"))
             raise ValueError("There is a new warning about this file. Listen to it again, then decide.")
         cand = query_candidate(req.query(), req.id)
         if self._picked_in_library(req.query(), cand, checked.duration_s) is not None:
