@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import fields
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -306,14 +306,29 @@ class Store:
         r = self.conn.execute("SELECT picked_file FROM requests WHERE id=?", (request_id,)).fetchone()
         return None if r is None else r["picked_file"]
 
-    def open_request_for_pick(self, picked_file: str) -> int | None:
-        """The request already fetching this very file, or holding it for the person to listen to."""
+    def open_requests_for_pick(self, picked_file: str) -> list[int]:
+        """The requests fetching this very file, or holding it for the person to listen to, as the rows have it."""
         marks = ",".join("?" * len(TERMINAL_STATES))
-        r = self.conn.execute(
+        rows = self.conn.execute(
             f"SELECT id FROM requests WHERE picked_file=? AND (state NOT IN ({marks}) OR (state=? AND EXISTS ("
-            "SELECT 1 FROM rejections WHERE request_id=requests.id AND audio_path IS NOT NULL))) ORDER BY id LIMIT 1",
-            [picked_file] + [str(s) for s in TERMINAL_STATES] + [str(RequestState.REJECTED)]).fetchone()
-        return None if r is None else int(r["id"])
+            "SELECT 1 FROM rejections WHERE request_id=requests.id AND audio_path IS NOT NULL))) ORDER BY id",
+            [picked_file] + [str(s) for s in TERMINAL_STATES] + [str(RequestState.REJECTED)]).fetchall()
+        return [int(r["id"]) for r in rows]
+
+    def requests_with_held_pick(self) -> list[int]:
+        """Refused files a person picked by hand and has not decided about yet, by request."""
+        return [int(r["id"]) for r in self.conn.execute(
+            "SELECT id FROM requests WHERE picked_file IS NOT NULL AND state=? AND EXISTS (SELECT 1 FROM rejections "
+            "WHERE request_id=requests.id AND audio_path IS NOT NULL) ORDER BY id",
+            (str(RequestState.REJECTED),)).fetchall()]
+
+    def leftover_held_picks(self) -> list[Rejection]:
+        """Rejections of picked files that were kept, and still name the copy that was held."""
+        rows = self.conn.execute(
+            "SELECT rejections.* FROM rejections JOIN requests ON requests.id=rejections.request_id WHERE "
+            "requests.picked_file IS NOT NULL AND requests.state=? AND rejections.audio_path IS NOT NULL",
+            (str(RequestState.DONE),)).fetchall()
+        return [Rejection(**_known(Rejection, dict(r))) for r in rows]
 
     def filed_request_for_url(self, source_url: str) -> Request | None:
         r = self.conn.execute(
@@ -396,9 +411,9 @@ class Store:
             self.conn.execute("DELETE FROM requests WHERE id=?", (request_id,))
         self._emit("queue", 0)
 
-    def delete_requests(self, states: set[RequestState]) -> list[int]:
-        """Bulk-delete every request whose state is in `states`, plus their candidates, rejections, lossless
-        attempts and acoustic references. Returns the deleted ids. Never touches tracks/playlist_tracks.
+    def delete_requests(self, states: set[RequestState], *, keep: Collection[int] = ()) -> list[int]:
+        """Bulk-delete every request whose state is in `states`, except the ids in `keep`, plus their
+        candidates, rejections, lossless attempts and acoustic references. Returns the deleted ids. Never touches tracks/playlist_tracks.
 
         Same hand-rolled cleanup as `delete_request`, and for the same reason: no foreign key in this
         database is enforced. Every child delete has to run before the parent rows go, or its `IN (sub)`
@@ -407,7 +422,8 @@ class Store:
             return []
         marks = ",".join("?" * len(states))
         params = [str(s) for s in states]
-        sub = f"SELECT id FROM requests WHERE state IN ({marks})"
+        where = f"state IN ({marks}) AND id NOT IN ({','.join(str(int(i)) for i in keep)})"
+        sub = f"SELECT id FROM requests WHERE {where}"
         ids = [r[0] for r in self.conn.execute(sub, params)]
         if ids:
             with self.conn:
@@ -415,7 +431,7 @@ class Store:
                 self.conn.execute(f"DELETE FROM rejections WHERE request_id IN ({sub})", params)
                 self.conn.execute(f"DELETE FROM lossless_attempts WHERE request_id IN ({sub})", params)
                 self.conn.execute(f"DELETE FROM request_references WHERE request_id IN ({sub})", params)
-                self.conn.execute(f"DELETE FROM requests WHERE state IN ({marks})", params)
+                self.conn.execute(f"DELETE FROM requests WHERE {where}", params)
             self._emit("queue", 0)
         return sorted(ids)
 
@@ -819,6 +835,11 @@ class Store:
         what happened; only the promise that there is something to play is withdrawn."""
         self.conn.execute("UPDATE rejections SET audio_path=NULL WHERE id=?", (rejection_id,))
         self.conn.commit()
+
+    def set_rejection_analysis(self, rejection: Rejection, analysis: dict) -> None:
+        self.conn.execute("UPDATE rejections SET analysis=? WHERE id=?", (json.dumps(analysis), rejection.id))
+        self.conn.commit()
+        self._emit("queue", rejection.request_id)
 
     def get_rejection(self, rejection_id: int) -> Rejection:
         r = self.conn.execute("SELECT * FROM rejections WHERE id=?", (rejection_id,)).fetchone()

@@ -18,9 +18,10 @@ from ..config import Settings, platform_name
 from ..events import EventBus, Status
 from ..fingerprint import fpcalc_available
 from ..inbox import Inbox
-from ..models import RequestKind, Verdict
+from ..models import Request as TrackRequest
+from ..models import RequestKind, RequestState, Verdict
 from ..name_search import NameSearch, _shown
-from ..picked import from_json
+from ..picked import from_json, held_pick, was_discarded
 from ..store import Store
 from ..telegram import TelegramLogin
 from ..worker import Worker, format_line
@@ -79,11 +80,13 @@ class Bundles:
                 "held": to_dict(self.store.held_lossless(rid)),
                 "attempt": self.attempt(rid),
                 "reference": self.reference(rid),
-                "picked": self.picked(rid) if r.kind == RequestKind.TEXT else None}
+                "picked": self.picked(r) if r.kind == RequestKind.TEXT else None}
 
-    def picked(self, rid: int) -> dict | None:
-        """The file a person picked by hand for this request, as the page shows it; None for any other."""
-        raw = self.store.picked_file(rid)
+    def picked(self, req: TrackRequest) -> dict | None:
+        """The file a person picked by hand for this request, as the page shows it; None for any other.
+        `held` is there while a check doubts the file and the person has not decided, `discarded` once
+        they discarded it."""
+        raw = self.store.picked_file(req.id)
         if raw is None:
             return None
         try:
@@ -91,8 +94,13 @@ class Bundles:
         except ValueError:
             return None
         f = dataclasses.replace(f, path=_shown(f.path))
+        h = held_pick(self.store, req.id) if req.state == RequestState.REJECTED else None
+        held = None if h is None else {"rejection_id": h.rejection.id, "warnings": h.warnings, "listened": h.listened,
+                                       "audio": f"/api/rejections/{h.rejection.id}/audio"}
         return {"filename": f.name, "folder": f.folder.replace("\\", "/").rsplit("/", 1)[-1], "extension": f.extension,
-                "size": f.size, "length_s": f.length_s, "sample_rate": f.sample_rate, "bit_depth": f.bit_depth}
+                "size": f.size, "length_s": f.length_s, "sample_rate": f.sample_rate, "bit_depth": f.bit_depth,
+                "held": held,
+                "discarded": h is None and was_discarded(self.store, req.id)}
 
     def attempt(self, rid: int) -> dict | None:
         """The latest lossless attempt, its `outcome` being what the whole pass concluded

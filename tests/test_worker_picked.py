@@ -185,8 +185,7 @@ async def test_a_doubtful_file_is_held_with_every_warning(env, fake, mismatch, p
     assert Path(rj.audio_path).parent == env.settings.rejected_dir
     told = json.loads(rj.analysis)["picked"]
     assert (told["warnings"], told["recording"], told["source_fmt"]) == (warnings, recording, "flac")
-    # until listening is enforced (the next change), the old button must not file it
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Listen to the file first"):
         await env.worker.accept_rejection(r.id)
     assert Path(rj.audio_path).exists() and env.library() == []
 

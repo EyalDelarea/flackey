@@ -73,6 +73,7 @@ def test_the_same_file_twice_is_one_request_until_that_one_is_over(tmp_path):
     again, new = add_pick(store, lf(), q)
     assert new and again != rid
     store.set_state(again, RequestState.REJECTED)
+    (tmp_path / "held.flac").write_bytes(b"fLaC")
     held = store.add_rejection(again, "r", None, None, None, audio_path=tmp_path / "held.flac")
     assert add_pick(store, lf(), q) == (again, False)            # kept aside: that one is waiting for an answer
     store.clear_rejection_audio(held)
@@ -156,7 +157,7 @@ def test_picking_a_result_queues_that_very_file_once(tmp_path):
     row = client.get(f"/api/requests/{rid}").json()
     assert row["request"]["raw_text"] == "Hallucinogen - LSD (Extended Mix)"
     assert row["picked"] == {"filename": lf().name, "folder": "Void", "extension": "flac", "size": 320_000,
-                             "length_s": 3, "sample_rate": 44100, "bit_depth": 16}
+                             "length_s": 3, "sample_rate": 44100, "bit_depth": 16, "held": None, "discarded": False}
 
 
 def test_an_ordinary_request_has_no_picked_file(tmp_path):

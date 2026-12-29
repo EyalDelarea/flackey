@@ -46,6 +46,14 @@ def test_a_file_kept_anyway_says_so(tmp_path: Path):
     assert _by_label(r)["Quality check"]["value"] == "kept anyway" and _by_label(r)["Quality check"]["ok"] is False
 
 
+def test_a_picked_file_says_why_its_recording_was_not_checked(tmp_path: Path):
+    s = Store(tmp_path / "db.sqlite")
+    tid = _track(s, tmp_path / "x.aiff")
+    s.add_evidence(tid, "picked", {"recording": "not_checked", "reason": "No matching preview was found."})
+    check = _by_label(trust.receipt(s, s.get_track(tid)))["Same recording"]
+    assert (check["value"], check["ok"], check["note"]) == ("not checked", None, "No matching preview was found.")
+
+
 def test_an_old_track_with_no_evidence_says_what_is_missing_rather_than_passing(tmp_path: Path):
     s = Store(tmp_path / "db.sqlite")
     tid = _track(s, tmp_path / "x.aiff")

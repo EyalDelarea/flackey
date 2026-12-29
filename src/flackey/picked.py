@@ -8,12 +8,13 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from dataclasses import dataclass
 from pathlib import Path
 
 from .identify import parse_version
 from .library import present
 from .lossless import LOSSLESS_EXTENSIONS, LosslessFile
-from .models import Query, RequestKind, Track, is_original, norm
+from .models import Query, Rejection, RequestKind, RequestState, Track, is_original, norm
 from .store import Store
 from .version import same_owned_version, split_version
 
@@ -102,11 +103,75 @@ def add_pick(store: Store, file: LosslessFile, typed: Query) -> tuple[int, bool]
     still under way or kept aside, answers with the request there already is. Never awaits between the look
     and the insert, so two clicks cannot both add one."""
     raw = to_json(file)
-    there = store.open_request_for_pick(raw)
+    # A held file that has vanished from the disk is nothing to answer with: the pick starts fresh
+    there = next((rid for rid in store.open_requests_for_pick(raw)
+                  if store.get_request(rid).state != RequestState.REJECTED or held_pick(store, rid)), None)
     if there is not None:
         return there, False
     typed.duration_s = file.length_s
     return store.add_request(typed.raw, RequestKind.TEXT, query=typed, picked_file=raw), True
+
+
+# -- a file held for the person to decide on ---------------------------------------------------------------
+
+@dataclass(frozen=True)
+class HeldPick:
+    """A picked file a check doubted: out of the library until the person keeps or discards it. What is known
+    about it is in its rejection's `analysis`, so it needs no column of its own."""
+    rejection: Rejection
+    analysis: dict
+
+    @property
+    def path(self) -> Path:
+        return Path(self.rejection.audio_path or "")
+
+    @property
+    def about(self) -> dict:
+        return self.analysis["picked"]
+
+    @property
+    def warnings(self) -> list[str]:
+        """What the page warns about: "quality", and "different_recording" or "recording_not_checked"."""
+        found = ["quality"] if "quality" in self.about.get("warnings", []) else []
+        if self.about.get("recording") != "matched":
+            found.append("different_recording" if self.about.get("recording") == "mismatch"
+                         else "recording_not_checked")
+        return found
+
+    @property
+    def listened(self) -> bool:
+        return self.about.get("listened") is True
+
+
+def held_pick(store: Store, request_id: int) -> HeldPick | None:
+    """The file held for this request while it is still on disk; None for every other request."""
+    if store.picked_file(request_id) is None:
+        return None
+    rejection = store.get_rejection_for_request(request_id)
+    if rejection is None or not rejection.audio_path or not Path(rejection.audio_path).is_file():
+        return None
+    try:
+        analysis = json.loads(rejection.analysis or "")
+    except ValueError:
+        analysis = {}
+    if not isinstance(analysis, dict) or not isinstance(analysis.get("picked"), dict):
+        analysis = {"picked": {}}
+    return HeldPick(rejection, analysis)
+
+
+def was_discarded(store: Store, request_id: int) -> bool:
+    """Whether the person discarded the file held for this request."""
+    rejection = store.get_rejection_for_request(request_id)
+    try:
+        about = json.loads(rejection.analysis or "")["picked"] if rejection else {}
+        return about.get("discarded") is True
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def undecided(store: Store) -> list[int]:
+    """The requests with a file waiting for the person: always listed, and never swept away."""
+    return [rid for rid in store.requests_with_held_pick() if held_pick(store, rid) is not None]
 
 
 # -- the duplicate check ----------------------------------------------------------------------------------

@@ -47,6 +47,29 @@ it('names the format each file is filed as', () => {
   expect(screen.getByText('AIFF')).toBeInTheDocument()
 })
 
+describe('the badge of a file the person picked by hand', () => {
+  const failed = { kind: 'quality_check', value: { status: 'failed', kept_by: 'owner' } }
+  const unclear = { kind: 'verification', value: { tier: 'unverified' } }
+  const picked = (recording: string, kept = true) => ({ kind: 'picked', value: { recording, ...(kept && { kept_by: 'owner' }) } })
+  it.each([
+    [[picked('mismatch')], 'Kept by you. Looked like a different recording'],
+    [[picked('mismatch'), failed], 'Kept by you. Looked like a different recording, quality in doubt'],
+    [[picked('mismatch'), unclear], 'Kept by you. Looked like a different recording, quality in doubt'],
+    [[picked('matched'), failed], 'Kept by you. Quality in doubt'],
+    [[picked('not_checked')], 'Kept by you. Recording not checked'],
+    [[picked('not_checked'), failed], 'Kept by you. Recording not checked, quality in doubt'],
+    [[picked('not_checked', false)], 'Chosen by you. Recording not checked'],
+    [[picked('not_checked', false), unclear], 'Chosen by you. Recording not checked, quality in doubt'],
+    [[picked('matched', false), unclear], 'Unverified'],
+    [[failed], 'Kept anyway'],                                    // from a link: as before
+    [[picked('matched', false)], null],
+  ])('%j says %s', (evidence, text) => {
+    const { container } = render(<TrackTable tracks={[{ ...t, evidence }]} onReveal={() => {}} />)
+    expect(container.querySelector('.trust-badge')?.textContent ?? null).toBe(text)
+    expect(container.querySelector('.kbps svg') === null).toBe(text !== null)       // no green check beside a doubt
+  })
+})
+
 describe('a button the pointer clicked', () => {
   // The buttons sit in a cell held at opacity 0 and revealed by :hover, :focus-within or selection, so a
   // button that keeps focus holds its row revealed after the pointer has moved on -- which is what left

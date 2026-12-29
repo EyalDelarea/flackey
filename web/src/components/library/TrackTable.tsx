@@ -11,13 +11,29 @@ import { revealLabel, usePlatform } from '../../platform'
     one. Every other row is the verified lossless file and gets the green check. */
 const isLossy = (t: Track) => !t.source_fmt
 
+/** What a file the person picked by hand wears: what was not certain when it was filed. Null for every other
+    file, and for a picked one whose recording matched and that no check held back. */
+function pickedBadge(picked: Record<string, unknown>, qualityDoubt: boolean): { text: string; tone: 'bad' | 'plain' } | null {
+  const kept = picked.kept_by === 'owner'
+  const recording = picked.recording === 'mismatch' ? 'Looked like a different recording'
+    : picked.recording === 'not_checked' ? 'Recording not checked' : null
+  if (!kept && !recording) return null
+  const doubts = [recording, qualityDoubt ? (recording ? 'quality in doubt' : 'Quality in doubt') : null].filter(Boolean).join(', ')
+  return { text: `${kept ? 'Kept' : 'Chosen'} by you${doubts && `. ${doubts}`}`, tone: kept ? 'bad' : 'plain' }
+}
+
 /** The badge a row wears when its file is not simply trusted: the owner kept it after the quality check
     refused it, the check could not vouch for it, or checking it again found something. */
 function trustBadge(t: Track): { text: string; tone: 'bad' | 'plain' } | null {
   const ev = (kind: string) => t.evidence?.filter(e => e.kind === kind).at(-1)?.value
-  if (ev('quality_check')?.status === 'failed') return { text: 'Kept anyway', tone: 'bad' }
   const again = ev('recheck')
-  if (again && !(again.status === 'checked' && again.tier === 'clear')) return { text: 'Check flagged', tone: 'bad' }
+  const flagged = again != null && !(again.status === 'checked' && again.tier === 'clear')
+  const refused = ev('quality_check')?.status === 'failed'
+  const picked = ev('picked')
+  const own = picked && pickedBadge(picked, refused || flagged || ev('verification')?.tier === 'unverified')
+  if (own) return own
+  if (refused) return { text: 'Kept anyway', tone: 'bad' }
+  if (flagged) return { text: 'Check flagged', tone: 'bad' }
   if (ev('verification')?.tier === 'unverified') return { text: 'Unverified', tone: 'plain' }
   return null
 }
