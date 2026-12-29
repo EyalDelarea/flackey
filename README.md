@@ -1,12 +1,15 @@
 # 🎧 Flackey
 
 **Flackey does the digging. You do the mixing.** Paste a YouTube or Spotify
-link and Flackey hunts down the track, checks that a lossless file really is
-lossless, and files it in your library, tagged and ready for Rekordbox.
+link, or type a track name, and Flackey hunts down the track, checks that a
+lossless file really is lossless, and files it in your library, tagged and ready
+for Rekordbox.
 
 It is a desktop app for Mac and Windows, and YouTube Music links work too. A
-worker running on your computer matches the track on Deezer and fetches it from
+worker running on your computer matches a linked track on Deezer and fetches it from
 Soulseek (lossless) or through a Telegram source bot, using your own accounts.
+When you type a name instead, Flackey lists the lossless files it finds on Soulseek and
+you pick one.
 It takes 320 kbps or better, refuses a file that shows clear signs of a
 lower-bitrate source, and marks a file as unverified when it can't be sure.
 Tags come from Deezer and Discogs, tracks go in your DJ Library (by default one
@@ -77,6 +80,11 @@ Once installed, Flackey updates itself from inside the app. Everything from
 
 ## 🎛️ Features
 
+- **Search by track name.** Type a name in the box where you paste links. Flackey searches Soulseek and lists
+  lossless files. Pick one, check the artist, title and version, and Flackey downloads exactly that file. It gets
+  the usual quality checks and, when Deezer has a matching preview, a check that it is the right recording. Without
+  a preview it is filed and marked "Recording not checked". If a check doubts the file, it is kept aside: listen
+  to it, then keep or discard it.
 - **Waiting for a copy.** When nobody is sharing a track, Flackey looks again every six hours for
   three days and sends you a notification when it lands.
 - **Why we trust this file.** Click a track in the Library to see what was checked and the results, and to
@@ -142,8 +150,9 @@ checkout, put yours in `.env` (`TELEGRAM_API_ID`, `TELEGRAM_API_HASH`) or
 paste them into the Telegram step, which offers fields whenever this copy
 has none.
 
-Then paste a YouTube, YouTube Music or Spotify track or playlist link into the UI.
-Plain text is refused and queues nothing. Useful companions:
+Then paste a YouTube, YouTube Music or Spotify track or playlist link into the UI, or type a
+track name to search Soulseek (this needs a connected Soulseek account). `flackey add` takes
+links only. Useful companions:
 
 ```bash
 uv run flackey add "https://music.youtube.com/watch?v=…"   # enqueue from a terminal
@@ -197,7 +206,7 @@ database. Rekordbox stays the source of truth for performance metadata.
 <details>
 <summary><strong>🎼 Lossless via Soulseek</strong></summary>
 
-Optional. With a running [slskd](https://github.com/slskd/slskd) sidecar, every request first asks the
+Optional. With a running [slskd](https://github.com/slskd/slskd) sidecar, every link first asks the
 Soulseek network for a FLAC of the matched track. The file is checked for the spectral cutoff a lossy source leaves, proven to be the
 same recording as what you asked for with a Chromaprint fingerprint against the request's own audio (the
 YouTube video, or the matched record's 30 s preview), converted to your filing format (AIFF, WAV or FLAC;

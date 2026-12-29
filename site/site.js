@@ -292,7 +292,7 @@ if (filmVideo) {
 }
 
 // The four "Recently added" cards. Each acts its feature out in the app's own words
-// (web/src/components: BatchFinished, NewSinceImportCard, WaitingShelf, RequestRow) and
+// (web/src/components: SearchPanel, BatchFinished, NewSinceImportCard, WaitingShelf) and
 // rests on its last step. A story is a list of steps, [seconds from its start, the
 // names of what is on show, and for some a number or a line that changes]; site.css
 // draws the way from one step to the next. One card moves at a time: in a row they take
@@ -302,6 +302,15 @@ const wnGrid = document.querySelector(".wn-grid");
 if (wnGrid && "IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
   const looked = (h) => `looked ${h} h ago · ${h < 6 ? `next look in ${6 - h} h` : "looking again now"}`;
   const STORIES = [
+    [
+      [0, "typed ask"],
+      [1.3, "typed ask press"],
+      [1.5, "searching"],
+      [2.7, "results"],
+      [4.5, "results press"],
+      [4.7, "getting"],
+      [6.3, "filed"],
+    ],
     [
       [0, "missing ask"],
       [1.3, "missing ask press"],
@@ -328,12 +337,6 @@ if (wnGrid && "IntersectionObserver" in window && !matchMedia("(prefers-reduced-
       [3.1, "waiting", 6],
       [4.1, "getting", 6],
       [5.9, "found", 6],
-    ],
-    [
-      [0, "offer ask"],
-      [1.3, "offer ask press"],
-      [1.5, "offer busy"],
-      [3.3, "swapped"],
     ],
   ];
   const REST = 1.3; // on the last step, before the next card's turn
@@ -477,7 +480,7 @@ if (plDemo) {
   const rows = [...plDemo.querySelectorAll(".ad-row")];
 
   const URL_TEXT = "music.youtube.com/playlist?list=OLAK5uy_nq8bhlHsmgmKdzp5ZH5dkdv9x0_XGfQ3s";
-  const PLACEHOLDER = "YouTube, YouTube Music, or Spotify";
+  const PLACEHOLDER = "YouTube or Spotify link, or artist and title";
   const CIRC = 2 * Math.PI * 19; // matches Platter.tsx's geometry
 
   // Master cue sheet, in seconds.

@@ -52,7 +52,9 @@
            UsageStatsCatalog.tsx, PrivacySection.tsx, telemetry_schema_v2.json) and the stats server's
            database migrations and hourly cleanup job. Recheck when either changes. The list under "What
            is sent" names what the code fills in; fields the schema allows but nothing sends, like
-           setup_step's method, are left off. -->
+           setup_step's method, are left off. "Searching by track name" was checked against the code of PRs
+           #342, #345, #346 and #347, before 0.9.0 was tagged (name_search.py, picked.py, reference.py,
+           attempts.py, report.py). -->
       <article class="privacy wrap" id="privacy" aria-labelledby="privacy-title">
         <div class="privacy-head">
           <p class="eyebrow">Privacy</p>
@@ -63,7 +65,7 @@
             download: we get short facts like “a Soulseek search found nothing”,
             never song names, links or files.
           </p>
-          <p class="privacy-updated">Checked against Flackey 0.8.7. Usage stats first came in 0.7.0.</p>
+          <p class="privacy-updated">Usage stats checked against Flackey 0.8.7, search by track name against 0.9.0. Usage stats first came in 0.7.0.</p>
         </div>
 
         <div class="privacy-body">
@@ -111,8 +113,8 @@
               </li>
               <li>
                 <strong>Downloads</strong><br />
-                The kind of request (a YouTube or Spotify track or playlist),
-                where you added it and a playlist’s size. Whether it finished
+                The kind of request (a YouTube or Spotify track or playlist, or
+                a file picked from a search), where you added it and a playlist’s size. Whether it finished
                 or failed, at which step and why (a fixed code), which download
                 route it took, how long it took, and how many tries and checks
                 it needed. The file format it came in and was filed in, and
@@ -330,6 +332,38 @@
                 Nothing in them points to you, so they can’t be removed.
               </li>
             </ul>
+          </section>
+
+          <section aria-labelledby="p-search">
+            <h2 id="p-search">Searching by track name</h2>
+            <p>
+              When you type a track name and press Search, Flackey sends the text
+              to the Soulseek network through your Soulseek account. Nothing is
+              sent while you type.
+            </p>
+            <p>
+              Other people on Soulseek can receive your search words and your
+              Soulseek username. The same is true when Flackey searches Soulseek
+              for a track from a link.
+            </p>
+            <p>
+              When you download a file from the results, Flackey sends its artist,
+              title and version to Deezer to look for a preview to compare it with.
+              If the recording matches, Flackey looks up its tags at Deezer and
+              Discogs, as it does for links.
+            </p>
+            <p>
+              The text you search for isn’t included in usage stats or bug reports.
+              The artist, title and file name of a track you download, and the
+              Soulseek name of the person sharing it, can be in a bug report,
+              because Flackey’s log lists your downloads.
+            </p>
+            <p>
+              slskd, the Soulseek program Flackey runs on your computer, keeps its
+              own log there, and that log may contain words you searched for. If
+              you quit during a search, Flackey removes that search from slskd’s
+              list the next time it starts.
+            </p>
           </section>
 
           <section aria-labelledby="p-other">

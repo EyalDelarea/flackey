@@ -14,14 +14,14 @@
     <title>Flackey — From link to FLAC.</title>
     <meta
       name="description"
-      content="Paste a YouTube, YouTube Music or Spotify link. Flackey finds and verifies the best-quality download available, with lossless FLAC whenever possible."
+      content="Paste a YouTube, YouTube Music or Spotify link, or type a track name to search Soulseek. Flackey downloads the track, lossless whenever possible, checks the file and adds it to your library."
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Flackey" />
     <meta property="og:title" content="Flackey — From link to FLAC." />
     <meta
       property="og:description"
-      content="Paste a YouTube, YouTube Music or Spotify link. Flackey finds and verifies the best-quality download available, with lossless FLAC whenever possible."
+      content="Paste a YouTube, YouTube Music or Spotify link, or type a track name to search Soulseek. Flackey downloads the track, lossless whenever possible, checks the file and adds it to your library."
     />
     <meta property="og:url" content="https://eyaldelarea.github.io/flackey/" />
     <meta property="og:image" content="https://eyaldelarea.github.io/flackey/img/og-dark.jpg" />
@@ -86,7 +86,7 @@
               <span>You do the&nbsp;mixing.</span>
             </h1>
             <div class="opening-next">
-              <p>Paste a link. Get the real file.</p>
+              <p>Paste a link or type a track name. Get the real file.</p>
               <div class="opening-actions">
                 <a class="button" href="#download">Download</a
                 ><a class="watch" href="#film"
@@ -139,7 +139,8 @@
         <h2 class="eyebrow" id="sources-title">Where your tracks come from</h2>
         <p>
           <b>Soulseek comes first.</b> It’s a network where music lovers share
-          files with each other, lossless ones included.
+          files with each other, lossless ones included. Searching by track name
+          looks only here.
         </p>
         <p>
           <b>Telegram is an optional backup.</b> Connect your own Telegram account
@@ -159,6 +160,32 @@
           <h2 id="whats-new-title">Recently added to Flackey.</h2>
         </div>
         <ul class="wn-grid">
+          <li class="wn-card">
+            <div class="wn-art" aria-hidden="true">
+              <div class="wn-panel wn-find" data-step="typed ask">
+                <div class="wn-line wn-title">
+                  <svg class="wn-list" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
+                  <span data-on="typed" class="show">Paste a link or type a track name</span>
+                  <span data-on="searching">Searching Soulseek…</span>
+                  <span data-on="results">Results for “slow harbour”</span>
+                  <span data-on="getting filed">Marble Owl – Slow Harbour</span>
+                </div>
+                <div class="wn-line wn-box"><span data-on="typed" class="show">slow harbour</span></div>
+                <div class="wn-line wn-hit"><span data-on="results">Marble Owl - Slow Harbour</span><span data-on="results">6:42 FLAC</span></div>
+                <div class="wn-line wn-hit"><span data-on="results">Slow Harbour (Live)</span><span data-on="results">7:15 FLAC</span></div>
+                <div class="wn-line wn-foot">
+                  <span data-on="typed" class="wn-btn wn-btn-blue show">Search</span>
+                  <span data-on="searching">This can take a few seconds.</span>
+                  <span data-on="results" class="wn-btn">Get this</span>
+                  <span data-on="getting">Downloading the file from Soulseek</span>
+                  <span data-on="filed"><svg class="wn-tick" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>FLAC 16/44.1 · via Soulseek</span>
+                </div>
+              </div>
+            </div>
+            <span class="wn-tag">v0.9.0</span>
+            <h3>Search by track name</h3>
+            <p>Type a name and pick from the lossless files found on Soulseek.</p>
+          </li>
           <li class="wn-card">
             <div class="wn-art" aria-hidden="true">
               <div class="wn-panel wn-finish" data-step="missing ask">
@@ -241,38 +268,6 @@
             <span class="wn-tag">v0.8.0</span>
             <h3>Waiting for a copy</h3>
             <p>Nobody sharing a track? It waits, and you’re told when it lands.</p>
-          </li>
-          <li class="wn-card">
-            <div class="wn-art" aria-hidden="true">
-              <div class="wn-panel wn-ext" data-step="offer ask">
-                <div class="wn-line wn-title">
-                  <img src="img/walkthrough-cover.jpg" alt="" width="240" height="240" loading="lazy" decoding="async" />
-                  <span>Kite – Low Sun</span>
-                  <span class="wn-version"
-                    ><span data-on="offer" class="show">(Radio Edit)</span><span data-on="swapped">(Extended Mix)</span></span
-                  >
-                </div>
-                <div class="wn-line wn-wave"><i></i><i></i></div>
-                <div class="wn-line wn-offer">
-                  <span data-on="offer" class="show"
-                    ><svg class="wn-extend" viewBox="0 0 24 24"><path d="M3.5 12h17M7 8.5 3.5 12 7 15.5M17 8.5l3.5 3.5-3.5 3.5" /></svg>Extended mix available (6:40)</span
-                  >
-                  <span data-on="swapped">Swapped in for the Radio Edit.</span>
-                </div>
-                <div class="wn-line wn-foot">
-                  <span data-on="offer" class="wn-answers show"
-                    ><span class="wn-keep">Keep this</span
-                    ><span class="wn-btn"
-                      ><span data-on="ask" class="show">Get extended</span><span data-on="busy">Getting…</span></span
-                    ></span
-                  >
-                  <span data-on="swapped"><svg class="wn-tick" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>FLAC 16/44.1 · via Soulseek</span>
-                </div>
-              </div>
-            </div>
-            <span class="wn-tag">v0.5.0</span>
-            <h3>Get the extended mix</h3>
-            <p>Found a longer version? Swap it in with one click.</p>
           </li>
         </ul>
       </section>
@@ -452,6 +447,9 @@
               </div>
             </div>
           </div>
+          <p class="section-intro">
+            If Flackey finds a longer mix later, you can swap it in with one click.
+          </p>
         </div>
       </section>
       <!-- One section for how it works and how files are checked. The ids
@@ -466,8 +464,11 @@
             <li>
               <span>01</span>
               <div>
-                <h3>Paste a link.</h3>
-                <p>Add a YouTube, YouTube Music or Spotify track or playlist.</p>
+                <h3>Paste a link or type a name.</h3>
+                <p>
+                  Add a YouTube, YouTube Music or Spotify track or playlist, or
+                  type the artist and track name in the same box.
+                </p>
               </div>
             </li>
             <li>
@@ -475,8 +476,9 @@
               <div>
                 <h3>Find the best copy.</h3>
                 <p>
-                  Flackey searches the sources you connected: lossless from
-                  Soulseek first, then the MP3 backup.
+                  For a link, Flackey searches the sources you connected: lossless
+                  from Soulseek first, then the MP3 backup. For a name, it lists the
+                  lossless files it finds on Soulseek and you pick one.
                 </p>
               </div>
             </li>
@@ -485,8 +487,9 @@
               <div>
                 <h3>Check the file.</h3>
                 <p>
-                  Flackey makes sure it’s the right track and version, then looks
-                  inside for signs of a fake FLAC.
+                  Flackey looks inside for signs of a fake FLAC and checks that it’s
+                  the right track and version. If a file you picked has no matching
+                  preview, it’s marked “Recording not checked”.
                 </p>
               </div>
             </li>
@@ -637,6 +640,15 @@
                       file to make sure it’s the same track and version.
                     </p>
                     <p>
+                      For a file you picked from a search, Flackey looks for a Deezer
+                      preview with the same artist, title and version. If there’s none,
+                      a file that passes the quality check is added to your library and
+                      marked “Recording not checked”. If the match isn’t clear, the
+                      recording sounds different, or the file looks like an MP3 saved
+                      as lossless, it’s kept aside: listen to it, then keep or discard
+                      it.
+                    </p>
+                    <p>
                       MP3s below 320 kbps are passed over while Flackey looks for
                       lossless or a real 320 kbps copy.
                     </p>
@@ -758,7 +770,7 @@
           >, an independent, community-powered network where music lovers share
           rare and high-quality recordings directly with one another. Flackey
           takes part in that exchange by sharing your downloaded tracks back
-          with the network. When a lossless copy isn’t available and you’ve
+          with the network. When a link has no lossless copy and you’ve
           connected Telegram, it falls back to a verified 320 kbps MP3 from
           Deezer.
         </p>
