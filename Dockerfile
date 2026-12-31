@@ -2,7 +2,7 @@
 #   docker run --env-file .env -v flackey-data:/data -v /path/to/library:/library -p 127.0.0.1:8765:8765 flackey
 # and log in once beforehand with `docker run --env-file .env -it -v flackey-data:/data flackey uv run flackey login`.
 # Base images pinned by digest (multi-arch index); Dependabot's docker entry bumps tag and digest together.
-FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS ui
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS ui
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
